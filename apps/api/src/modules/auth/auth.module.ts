@@ -14,6 +14,7 @@ import { AuthService } from './services/auth.service';
 import { TokenService } from './services/token.service';
 import { PasswordService } from './services/password.service';
 import { LoginRateLimiterService } from './services/login-rate-limiter.service';
+import { GoogleOAuthService } from './services/google-oauth.service';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { AuthController } from './auth.controller';
 import { MailerModule } from '../../common/mailer/mailer.module';
@@ -33,7 +34,7 @@ import { MailerModule } from '../../common/mailer/mailer.module';
   controllers: [AuthController],
   providers: [
     AuthService, TokenService, PasswordService,
-    LoginRateLimiterService, JwtStrategy,
+    LoginRateLimiterService, JwtStrategy, GoogleOAuthService,
     AdminUserRepository, PasswordResetTokenRepository, OtpTokenRepository, UserRepository,
   ],
   exports: [TokenService, AuthService, AdminUserRepository, UserRepository, PasswordService, OtpTokenRepository],

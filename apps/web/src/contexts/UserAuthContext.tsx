@@ -32,7 +32,7 @@ interface UserAuthContextType {
   pendingTwoFactor: PendingTwoFactor | null;
   register: (input: { fullName: string; email: string; password: string; confirmPassword: string; acceptTerms: boolean; newsletterOptIn?: boolean }) => Promise<UserProfile | null>;
   login: (email: string, password: string, rememberMe?: boolean) => Promise<UserProfile | null>;
-  loginWithOAuth: (provider: OAuthProvider, mockProfile?: { name?: string; email?: string; avatarUrl?: string; providerId?: string }) => Promise<UserProfile | null>;
+  loginWithGoogle: (idToken: string) => Promise<UserProfile | null>;
   verifyTwoFactor: (code: string, trustThisDevice?: boolean) => Promise<UserProfile | null>;
   cancelTwoFactor: () => void;
   logoutUser: () => Promise<void>;
@@ -195,20 +195,19 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
 
   const cancelTwoFactor = () => { setPendingTwoFactor(null); setLoginError(null); };
 
-  const loginWithOAuth: UserAuthContextType['loginWithOAuth'] = async (provider, mockProfile) => {
+  // idToken is a Google Identity Services credential (a signed JWT) — the
+  // backend verifies its signature/audience against Google before trusting
+  // anything in it (see google-oauth.service.ts). Nothing here is
+  // client-asserted identity.
+  const loginWithGoogle: UserAuthContextType['loginWithGoogle'] = async (idToken) => {
     setIsLoading(true);
     setLoginError(null);
-    const email = mockProfile?.email || `user.${provider}@example.com`;
-    const name = mockProfile?.name || `${provider.charAt(0).toUpperCase()}${provider.slice(1)} Student`;
-    const avatarUrl = mockProfile?.avatarUrl;
-    const providerId = mockProfile?.providerId || `mock_${provider}_${Math.random().toString(36).slice(2)}`;
-
-    const result = await apiPost<{ tokens: AuthTokens; user: any }>(`/auth/oauth/${provider}`, {
-      provider, idTokenTokenOrCode: providerId, providerId, email, name, avatarUrl,
+    const result = await apiPost<{ tokens: AuthTokens; user: any }>('/auth/oauth/google', {
+      provider: 'google', idTokenTokenOrCode: idToken,
     });
     setIsLoading(false);
     if (!result.ok || !result.data) { setLoginError(result.message ?? 'Sign-in failed.'); return null; }
-    const profile = normalizeUser({ ...result.data.user, avatarUrl: result.data.user.avatarUrl ?? avatarUrl });
+    const profile = normalizeUser(result.data.user);
     persistSession(result.data.tokens, profile, true);
     return profile;
   };
@@ -277,7 +276,7 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
     <UserAuthContext.Provider
       value={{
         user, accessToken, isAuthenticated: !!user, isLoading, loginError, pendingTwoFactor,
-        register, login, loginWithOAuth, verifyTwoFactor, cancelTwoFactor, logoutUser, logoutAllDevices,
+        register, login, loginWithGoogle, verifyTwoFactor, cancelTwoFactor, logoutUser, logoutAllDevices,
         forgotPassword, resetPassword, refreshUser, updateUserLocal, clearLoginError,
       }}
     >

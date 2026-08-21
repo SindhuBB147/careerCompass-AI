@@ -42,12 +42,6 @@ export class OAuthLoginDto {
   @IsOptional() @IsString() avatarUrl?: string;
 }
 
-export class OAuthCallbackDto {
-  @IsIn(OAUTH_PROVIDERS) provider: OAuthProvider;
-  @IsString() code: string;
-  @IsOptional() @IsString() state?: string;
-}
-
 // ── Student email/password auth ─────────────────────────────────────────────
 
 export class RegisterDto {

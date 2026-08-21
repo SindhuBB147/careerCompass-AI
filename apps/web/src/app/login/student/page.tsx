@@ -6,12 +6,11 @@ import { useState } from 'react';
 import { useUserAuth } from '../../../contexts/UserAuthContext';
 import { OAuthButtons } from '../../../components/auth/OAuthButtons';
 import { PasswordField } from '../../../components/auth/PasswordField';
-import type { OAuthProvider } from '../../../contexts/UserAuthContext';
 
 export default function StudentLoginPage() {
   const router = useRouter();
   const {
-    user, isAuthenticated, login, loginWithOAuth, logoutUser, isLoading, loginError, clearLoginError,
+    user, isAuthenticated, login, loginWithGoogle, logoutUser, isLoading, loginError, clearLoginError,
     pendingTwoFactor, verifyTwoFactor, cancelTwoFactor,
   } = useUserAuth();
 
@@ -33,8 +32,8 @@ export default function StudentLoginPage() {
     if (profile) router.push(profile.onboardingCompleted ? '/profile' : '/onboarding');
   };
 
-  const handleOAuthLogin = async (provider: OAuthProvider) => {
-    const profile = await loginWithOAuth(provider);
+  const handleGoogleCredential = async (idToken: string) => {
+    const profile = await loginWithGoogle(idToken);
     if (profile) router.push(profile.onboardingCompleted ? '/profile' : '/onboarding');
   };
 
@@ -154,7 +153,7 @@ export default function StudentLoginPage() {
 
             <div className="auth-divider">or continue with</div>
 
-            <OAuthButtons onSelect={handleOAuthLogin} disabled={isLoading} label="Continue with" />
+            <OAuthButtons onGoogleCredential={handleGoogleCredential} disabled={isLoading} label="Continue with" />
 
             <p className="auth-footer-note">
               Don't have an account? <Link href="/register" className="auth-link">Create one</Link>

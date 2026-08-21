@@ -60,6 +60,9 @@ describe('ReportDataAggregatorService', () => {
   const wishlistServiceStub: any = {
     getWishlist: jest.fn().mockResolvedValue({ lists: [], colleges: [{ collegeId: 'c1' }, { collegeId: 'c2' }, { collegeId: 'c3' }] }),
   };
+  const wishlistComparisonServiceStub: any = {
+    compare: jest.fn(),
+  };
 
   let aggregator: ReportDataAggregatorService;
 
@@ -110,7 +113,7 @@ describe('ReportDataAggregatorService', () => {
     aggregator = new ReportDataAggregatorService(
       predictionModel, userRepo, collegeRepo,
       predictionServiceStub, financialDashboardServiceStub, scholarshipServiceStub,
-      roadmapGeneratorServiceStub, wishlistServiceStub,
+      roadmapGeneratorServiceStub, wishlistServiceStub, wishlistComparisonServiceStub,
     );
   });
 
@@ -161,5 +164,90 @@ describe('ReportDataAggregatorService', () => {
     expect(values['Predictions Run']).toBe('2');
     expect(values['Eligible Scholarships']).toBe('1');
     expect(values['Career Roadmap Completion']).toBe('45%');
+  });
+
+  it('builds College Comparison data from WishlistComparisonService.compare()', async () => {
+    wishlistComparisonServiceStub.compare.mockResolvedValueOnce([
+      {
+        college: { name: 'RVCE', accreditation: { nirfRank: 12 }, collegeType: 'Government', city: 'Bengaluru', feeBreakdown: { totalAnnualFee: 200000 }, hostelInfo: { boysHostel: true, girlsHostel: true } },
+        enrichment: { admissionProbability: 85, admissionProbabilityBand: 'Safe', roiPercent: 120, paybackYears: 2, placementPercentage: 92, aiRecommendationScore: 88, scholarshipEligible: true, scholarshipCount: 2, budgetFit: true },
+      },
+      {
+        college: { name: 'BMSCE', accreditation: { nirfRank: 45 }, collegeType: 'Private', city: 'Bengaluru', feeBreakdown: { totalAnnualFee: 350000 }, hostelInfo: { boysHostel: true, girlsHostel: false } },
+        enrichment: { admissionProbability: 60, admissionProbabilityBand: 'Moderate', roiPercent: 90, paybackYears: 3, placementPercentage: 85, aiRecommendationScore: 70, scholarshipEligible: false, scholarshipCount: 0, budgetFit: false },
+      },
+    ]);
+
+    const data = await aggregator.buildCollegeComparisonData(userId, { collegeIds: ['c1', 'c2'] });
+    expect(wishlistComparisonServiceStub.compare).toHaveBeenCalledWith(userId, ['c1', 'c2']);
+    expect(data.reportType).toBe('college_comparison');
+    const table = data.sections.find(s => s.key === 'comparison-overview');
+    expect((table as any).data.rows[0]).toContain('RVCE');
+    expect(data.aiSummary).toContain('RVCE');
+  });
+
+  it('throws UNPROCESSABLE for College Comparison when fewer than 2 colleges are available', async () => {
+    const otherUser = await userModel.create({ fullName: 'No Wishlist', examProfiles: [] });
+    wishlistServiceStub.getWishlist.mockResolvedValueOnce({ lists: [], colleges: [] });
+    await expect(aggregator.buildCollegeComparisonData(otherUser.id)).rejects.toThrow();
+  });
+
+  it('builds Career Roadmap data from the active roadmap document', async () => {
+    roadmapGeneratorServiceStub.getActive.mockResolvedValueOnce({
+      careerName: 'Software Engineer',
+      analytics: { completionPercent: 40, skillScore: 55, completedCount: 2, totalCount: 5, achievements: [{ label: 'First Milestone', earnedAt: new Date() }] },
+      phases: [
+        { label: 'Foundation', order: 1, milestones: [{ title: 'Learn DSA', category: 'skill', status: 'completed', estimatedWeeks: 4 }, { title: 'Build a Project', category: 'project', status: 'in_progress', estimatedWeeks: 3 }] },
+      ],
+    });
+
+    const data = await aggregator.buildCareerRoadmapData(userId);
+    expect(data.reportType).toBe('career_roadmap');
+    const table = data.sections.find(s => s.key === 'milestones');
+    expect((table as any).data.rows.some((r: any[]) => r.includes('Learn DSA'))).toBe(true);
+    expect(data.aiSummary).toContain('Software Engineer');
+  });
+
+  it('throws UNPROCESSABLE for Career Roadmap when no active roadmap exists', async () => {
+    const otherUser = await userModel.create({ fullName: 'No Roadmap', examProfiles: [] });
+    roadmapGeneratorServiceStub.getActive.mockResolvedValueOnce(null);
+    await expect(aggregator.buildCareerRoadmapData(otherUser.id)).rejects.toThrow();
+  });
+
+  it('builds AI Recommendation data by combining predictions, scholarships, and the next roadmap milestone', async () => {
+    roadmapGeneratorServiceStub.getActive.mockResolvedValueOnce({
+      phases: [{ label: 'Foundation', order: 1, milestones: [{ title: 'Learn DSA', category: 'skill', status: 'not_started', estimatedWeeks: 4 }] }],
+    });
+
+    const data = await aggregator.buildAiRecommendationData(userId);
+    expect(data.reportType).toBe('ai_recommendation');
+    const collegeTable = data.sections.find(s => s.key === 'recommended-colleges');
+    expect((collegeTable as any).data.rows[0]).toContain('RVCE');
+    const scholarshipTable = data.sections.find(s => s.key === 'recommended-scholarships');
+    expect((scholarshipTable as any).data.rows[0]).toContain('Merit Scholarship');
+    expect(data.aiSummary).toContain('RVCE');
+  });
+
+  it('builds Saved Colleges data from the full wishlist view', async () => {
+    const savedAt = new Date('2026-01-15');
+    wishlistServiceStub.getWishlist.mockResolvedValueOnce({
+      lists: [{ id: 'list1', name: 'Favorites' }],
+      colleges: [
+        { college: { name: 'RVCE' }, listIds: ['list1'], status: 'target', enrichment: { admissionProbability: 85 }, savedAt },
+      ],
+    });
+
+    const data = await aggregator.buildSavedCollegesData(userId);
+    expect(data.reportType).toBe('saved_colleges');
+    const table = data.sections.find(s => s.key === 'saved-colleges-table');
+    expect((table as any).data.rows[0]).toContain('RVCE');
+    expect((table as any).data.rows[0]).toContain('Favorites');
+    expect(data.aiSummary).toContain('1 saved college');
+  });
+
+  it('throws UNPROCESSABLE for Saved Colleges when the wishlist is empty', async () => {
+    const otherUser = await userModel.create({ fullName: 'Empty Wishlist', examProfiles: [] });
+    wishlistServiceStub.getWishlist.mockResolvedValueOnce({ lists: [], colleges: [] });
+    await expect(aggregator.buildSavedCollegesData(otherUser.id)).rejects.toThrow();
   });
 });

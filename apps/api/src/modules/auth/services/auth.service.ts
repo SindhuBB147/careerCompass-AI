@@ -8,6 +8,7 @@ import { OtpTokenRepository } from '../repositories/otp-token.repository';
 import { PasswordService } from './password.service';
 import { TokenService } from './token.service';
 import { LoginRateLimiterService } from './login-rate-limiter.service';
+import { GoogleOAuthService } from './google-oauth.service';
 import { minutesFromNow } from '../../../common/utils/date.util';
 import {
   AccountInactiveException,
@@ -63,6 +64,7 @@ export class AuthService {
     private readonly config: ConfigService,
     private readonly mailer: MailerService,
     private readonly events: EventEmitter2,
+    private readonly googleOAuthService: GoogleOAuthService,
   ) {}
 
   // ═══════════════════════════════════════════════════════════════════════
@@ -389,22 +391,22 @@ export class AuthService {
   }
 
   /**
-   * OAuth login/registration for Google, Microsoft, GitHub, Apple, LinkedIn.
-   * If the provider's email already exists on the platform (password
-   * signup, or a different linked provider), the account is linked instead
-   * of creating a duplicate student record — the provider vouches for the
-   * email's ownership, so the link (and email-verified flag) is applied
-   * immediately, no extra verification step needed.
+   * OAuth login/registration. Only ever called with a provider-VERIFIED
+   * identity (see GoogleOAuthService.verifyIdToken) — never with fields a
+   * client supplied directly, since the provider vouching for the email is
+   * exactly what lets us skip a separate email-verification step below.
+   *
+   * If the verified email already exists on the platform (password signup,
+   * or a different linked provider), the account is linked instead of
+   * creating a duplicate student record.
    */
-  async loginWithOAuth(
-    dto: { provider: LinkedAccountProvider; idTokenTokenOrCode: string; providerId?: string; email?: string; name?: string; avatarUrl?: string },
+  private async completeOAuthLogin(
+    verified: { provider: LinkedAccountProvider; providerId: string; email: string; name: string; avatarUrl?: string },
     ctx: RequestContext = {},
   ): Promise<{ tokens: StudentAuthTokens; user: PublicStudent }> {
-    const email = (dto.email || `oauth_${dto.provider}_${Date.now()}@user.careercompass.ai`).toLowerCase();
-    const name = dto.name || `${dto.provider.charAt(0).toUpperCase()}${dto.provider.slice(1)} User`;
-    const providerId = dto.providerId || dto.idTokenTokenOrCode;
+    const { provider, providerId, email, name, avatarUrl } = verified;
 
-    let user = providerId ? await this.userRepo.findByLinkedAccount(dto.provider, providerId) : null;
+    let user = await this.userRepo.findByLinkedAccount(provider, providerId);
     if (!user) user = await this.userRepo.findByEmail(email);
 
     if (!user) {
@@ -412,15 +414,15 @@ export class AuthService {
         email,
         fullName: name,
         isEmailVerified: true,
-        authProvider: dto.provider,
+        authProvider: provider,
         accountStatus: 'active',
-        linkedAccounts: [{ provider: dto.provider, providerId, email, linkedAt: new Date() }],
+        linkedAccounts: [{ provider, providerId, email, linkedAt: new Date() }],
       } as any);
       this.events.emit(NOTIFICATION_EVENTS.USER_REGISTERED, { userId: user.id, fullName: user.fullName });
     } else {
-      const alreadyLinked = user.linkedAccounts.some(a => a.provider === dto.provider);
+      const alreadyLinked = user.linkedAccounts.some(a => a.provider === provider);
       if (!alreadyLinked) {
-        const updated = await this.userRepo.linkAccount(user.id, { provider: dto.provider, providerId, email });
+        const updated = await this.userRepo.linkAccount(user.id, { provider, providerId, email });
         if (updated) user = updated;
         if (!user.isEmailVerified) {
           await this.userRepo.markEmailVerified(user.id);
@@ -431,11 +433,19 @@ export class AuthService {
 
     if (user.accountStatus !== 'active') throw new AccountInactiveException();
 
-    const tokens = await this.issueStudentTokens(user, ctx, `oauth_${dto.provider}`);
+    const tokens = await this.issueStudentTokens(user, ctx, `oauth_${provider}`);
     return {
       tokens,
-      user: { ...this.toPublicStudent(user), avatarUrl: dto.avatarUrl, provider: dto.provider },
+      user: { ...this.toPublicStudent(user), avatarUrl, provider },
     };
+  }
+
+  async loginWithGoogle(idToken: string, ctx: RequestContext = {}): Promise<{ tokens: StudentAuthTokens; user: PublicStudent }> {
+    const verified = await this.googleOAuthService.verifyIdToken(idToken);
+    return this.completeOAuthLogin(
+      { provider: 'google', providerId: verified.providerId, email: verified.email, name: verified.name, avatarUrl: verified.avatarUrl },
+      ctx,
+    );
   }
 
   private async issueStudentTokens(user: UserDocument, ctx: RequestContext, loginMethod: string): Promise<StudentAuthTokens> {

@@ -7,11 +7,10 @@ import { useUserAuth } from '../../contexts/UserAuthContext';
 import { OAuthButtons } from '../../components/auth/OAuthButtons';
 import { PasswordField } from '../../components/auth/PasswordField';
 import { PasswordStrengthMeter } from '../../components/auth/PasswordStrengthMeter';
-import type { OAuthProvider } from '../../contexts/UserAuthContext';
 
 export default function RegisterPage() {
   const router = useRouter();
-  const { register, loginWithOAuth, isLoading, loginError, clearLoginError } = useUserAuth();
+  const { register, loginWithGoogle, isLoading, loginError, clearLoginError } = useUserAuth();
 
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
@@ -38,9 +37,9 @@ export default function RegisterPage() {
     if (ok) router.push('/onboarding');
   };
 
-  const handleOAuthSignup = async (provider: OAuthProvider) => {
-    const ok = await loginWithOAuth(provider);
-    if (ok) router.push('/onboarding');
+  const handleGoogleCredential = async (idToken: string) => {
+    const profile = await loginWithGoogle(idToken);
+    if (profile) router.push(profile.onboardingCompleted ? '/profile' : '/onboarding');
   };
 
   const displayError = formError || loginError;
@@ -126,7 +125,7 @@ export default function RegisterPage() {
 
           <div className="auth-divider">or sign up with</div>
 
-          <OAuthButtons onSelect={handleOAuthSignup} disabled={isLoading} label="Sign up with" />
+          <OAuthButtons onGoogleCredential={handleGoogleCredential} disabled={isLoading} label="Sign up with" />
 
           <p className="auth-footer-note">
             Already have an account? <Link href="/login/student" className="auth-link">Sign in</Link>

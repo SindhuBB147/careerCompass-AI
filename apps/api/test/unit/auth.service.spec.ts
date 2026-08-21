@@ -18,6 +18,7 @@ describe('AuthService — student auth, OAuth linking, sessions', () => {
   let tokenService: TokenService;
   let rateLimiterMock: any;
   let configMock: any;
+  let googleOAuthServiceMock: any;
 
   const baseUser = (overrides: Record<string, unknown> = {}) => ({
     id: 'usr_1',
@@ -80,6 +81,7 @@ describe('AuthService — student auth, OAuth linking, sessions', () => {
       }),
     };
     tokenService = new TokenService(jwtServiceMock, configMock as any);
+    googleOAuthServiceMock = { verifyIdToken: jest.fn() };
 
     authService = new AuthService(
       adminUserRepoMock,
@@ -92,24 +94,28 @@ describe('AuthService — student auth, OAuth linking, sessions', () => {
       configMock,
       { deliverEmail: jest.fn(), sendTemplate: jest.fn() } as any,
       { emit: jest.fn() } as any,
+      googleOAuthServiceMock,
     );
   });
 
   // ── OAuth ──────────────────────────────────────────────────────────────
+  // loginWithGoogle only ever acts on a server-VERIFIED identity (the
+  // GoogleOAuthService mock stands in for the real ID-token verification —
+  // see google-oauth.service.ts) — never on client-supplied email/name, since
+  // that used to be a live auth-bypass hole (any caller could assert an
+  // arbitrary identity and be logged in as it).
 
-  describe('loginWithOAuth', () => {
-    it('creates a real student User record (not an AdminUser) on first OAuth login', async () => {
+  describe('loginWithGoogle', () => {
+    it('creates a real student User record (not an AdminUser) on first Google sign-in', async () => {
       userRepoMock.findByEmail.mockResolvedValue(null);
       const created = baseUser({ id: 'usr_oauth_123', email: 'student.test@gmail.com', fullName: 'Google Student', authProvider: 'google', isEmailVerified: true });
       userRepoMock.create.mockResolvedValue(created);
       userRepoMock.addSession.mockResolvedValue(created);
-
-      const result = await authService.loginWithOAuth({
-        provider: 'google',
-        idTokenTokenOrCode: 'mock_code',
-        email: 'student.test@gmail.com',
-        name: 'Google Student',
+      googleOAuthServiceMock.verifyIdToken.mockResolvedValue({
+        providerId: 'google_sub_123', email: 'student.test@gmail.com', name: 'Google Student', emailVerified: true,
       });
+
+      const result = await authService.loginWithGoogle('valid_id_token');
 
       expect(userRepoMock.create).toHaveBeenCalledWith(expect.objectContaining({
         email: 'student.test@gmail.com', fullName: 'Google Student', authProvider: 'google', accountStatus: 'active',
@@ -125,33 +131,29 @@ describe('AuthService — student auth, OAuth linking, sessions', () => {
       expect(payload.sub).toBe('usr_oauth_123');
     });
 
-    it('links the provider onto an existing account instead of creating a duplicate', async () => {
+    it('links Google onto an existing account instead of creating a duplicate', async () => {
       const existing = baseUser({ id: 'usr_existing', email: 'returning@gmail.com', fullName: 'Returning Student' });
       userRepoMock.findByEmail.mockResolvedValue(existing);
-      userRepoMock.linkAccount.mockResolvedValue({ ...existing, linkedAccounts: [{ provider: 'github', providerId: 'mock_code' }] });
+      userRepoMock.linkAccount.mockResolvedValue({ ...existing, linkedAccounts: [{ provider: 'google', providerId: 'google_sub_456' }] });
       userRepoMock.addSession.mockResolvedValue(existing);
-
-      const result = await authService.loginWithOAuth({
-        provider: 'github',
-        idTokenTokenOrCode: 'mock_code',
-        email: 'returning@gmail.com',
-        name: 'Returning Student',
+      googleOAuthServiceMock.verifyIdToken.mockResolvedValue({
+        providerId: 'google_sub_456', email: 'returning@gmail.com', name: 'Returning Student', emailVerified: true,
       });
 
+      const result = await authService.loginWithGoogle('valid_id_token');
+
       expect(userRepoMock.create).not.toHaveBeenCalled();
-      expect(userRepoMock.linkAccount).toHaveBeenCalledWith('usr_existing', expect.objectContaining({ provider: 'github' }));
+      expect(userRepoMock.linkAccount).toHaveBeenCalledWith('usr_existing', expect.objectContaining({ provider: 'google' }));
       expect(result.user.id).toBe('usr_existing');
-      expect(result.user.provider).toBe('github');
+      expect(result.user.provider).toBe('google');
     });
 
-    it('falls back to a generated placeholder email when the OAuth provider gives none', async () => {
-      userRepoMock.findByEmail.mockResolvedValue(null);
-      userRepoMock.create.mockImplementation((data: any) => Promise.resolve(baseUser({ id: 'usr_new', ...data })));
-      userRepoMock.addSession.mockResolvedValue(baseUser({ id: 'usr_new' }));
+    it('rejects and never touches the user repo when the ID token fails verification', async () => {
+      googleOAuthServiceMock.verifyIdToken.mockRejectedValue(new Error('invalid token'));
 
-      const result = await authService.loginWithOAuth({ provider: 'google', idTokenTokenOrCode: 'mock_code' });
-
-      expect(result.user.email).toMatch(/^oauth_google_\d+@user\.careercompass\.ai$/);
+      await expect(authService.loginWithGoogle('bad_token')).rejects.toThrow();
+      expect(userRepoMock.findByEmail).not.toHaveBeenCalled();
+      expect(userRepoMock.create).not.toHaveBeenCalled();
     });
   });
 

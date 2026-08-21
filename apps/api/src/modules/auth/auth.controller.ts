@@ -2,9 +2,10 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Ip, Param, Post, R
 import { Throttle } from '@nestjs/throttler';
 import { Request } from 'express';
 import { AuthService } from './services/auth.service';
+import { DomainException } from '../../common/filters/domain.exception';
 import {
   LoginDto, RefreshTokenDto, ForgotPasswordDto, ResetPasswordDto,
-  OAuthLoginDto, OAuthCallbackDto, OAUTH_PROVIDERS,
+  OAuthLoginDto, OAUTH_PROVIDERS,
   RegisterDto, StudentLoginDto, StudentRefreshTokenDto, StudentLogoutDto,
   StudentForgotPasswordDto, StudentResetPasswordDto, ChangePasswordDto, AdminLogoutDto,
 } from './auth.dto';
@@ -61,38 +62,23 @@ export class AuthController {
     return {
       success: true,
       data: {
-        providers: OAUTH_PROVIDERS.map(id => ({ id, name: id.charAt(0).toUpperCase() + id.slice(1), enabled: true, icon: id })),
+        providers: OAUTH_PROVIDERS.map(id => ({ id, name: id.charAt(0).toUpperCase() + id.slice(1), enabled: id === 'google', icon: id })),
       },
     };
   }
 
-  @Post('oauth/:provider') @HttpCode(HttpStatus.OK) @Public()
+  // Only Google is implemented — dto.idTokenTokenOrCode carries the Google
+  // Identity Services ID token, verified server-side (signature + audience)
+  // before any identity field is trusted. Other providers respond 501
+  // rather than accepting client-supplied identity, which is what this
+  // route used to do (an auth-bypass hole: anyone could POST an arbitrary
+  // email and be logged in as it).
+  @Post('oauth/:provider') @HttpCode(HttpStatus.OK) @Public() @Throttle({ default: { limit: 10, ttl: 60_000 } })
   async loginWithProvider(@Param('provider') provider: string, @Body() dto: OAuthLoginDto, @Req() req: Request, @Ip() ip: string) {
-    const result = await this.authService.loginWithOAuth(
-      {
-        provider: (dto.provider ?? provider) as any,
-        idTokenTokenOrCode: dto.idTokenTokenOrCode,
-        providerId: dto.providerId,
-        email: dto.email,
-        name: dto.name,
-        avatarUrl: dto.avatarUrl,
-      },
-      { ip, userAgent: req.headers['user-agent'] },
-    );
-    return { success: true, data: result };
-  }
-
-  @Post('oauth/callback') @HttpCode(HttpStatus.OK) @Public()
-  async handleOAuthCallback(@Body() dto: OAuthCallbackDto, @Req() req: Request, @Ip() ip: string) {
-    const result = await this.authService.loginWithOAuth(
-      {
-        provider: dto.provider,
-        idTokenTokenOrCode: dto.code,
-        email: `student_${dto.provider}_${Date.now()}@example.com`,
-        name: `${dto.provider.toUpperCase()} Student User`,
-      },
-      { ip, userAgent: req.headers['user-agent'] },
-    );
+    if ((dto.provider ?? provider) !== 'google') {
+      throw new DomainException('OAUTH_PROVIDER_NOT_IMPLEMENTED', `Sign-in with ${provider} is not available yet.`, HttpStatus.NOT_IMPLEMENTED);
+    }
+    const result = await this.authService.loginWithGoogle(dto.idTokenTokenOrCode, { ip, userAgent: req.headers['user-agent'] });
     return { success: true, data: result };
   }
 
