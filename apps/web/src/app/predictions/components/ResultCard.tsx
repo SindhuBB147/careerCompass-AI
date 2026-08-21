@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { formatCurrency as formatCurrencyShared } from '@career-compass/utils';
 import { PROBABILITY_COLORS } from '../constants';
 import type { RankedCollegeResult } from '../types';
 
@@ -10,7 +11,7 @@ interface Props {
   compareDisabled: boolean;
 }
 
-const formatCurrency = (n: number | null) => n === null ? '—' : `₹${n.toLocaleString('en-IN')}`;
+const formatCurrency = (n: number | null) => n === null ? '—' : formatCurrencyShared(n);
 const formatRank = (n: number | null) => n === null ? '—' : `#${n.toLocaleString('en-IN')}`;
 
 export function ResultCard({ result, selected, onToggleCompare, compareDisabled }: Props) {

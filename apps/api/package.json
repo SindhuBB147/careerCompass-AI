@@ -33,7 +33,10 @@
     "puppeteer-core": "^22.6.3",
     "qrcode": "^1.5.3",
     "reflect-metadata": "^0.2.1",
-    "rxjs": "^7.8.1"
+    "rxjs": "^7.8.1",
+    "@career-compass/config": "^1.0.0",
+    "@career-compass/types": "^1.0.0",
+    "@career-compass/utils": "^1.0.0"
   },
   "devDependencies": {
     "@nestjs/testing": "^10.3.0",
