@@ -9,12 +9,17 @@ import { FinancialDashboardService } from '../../financial-planning/services/fin
 import { ScholarshipService } from '../../scholarships/services/scholarship.service';
 import { RoadmapGeneratorService } from '../../roadmap/services/roadmap-generator.service';
 import { WishlistService } from '../../wishlist/services/wishlist.service';
+import { WishlistComparisonService } from '../../wishlist/services/wishlist-comparison.service';
 import { DomainException } from '../../../common/filters/domain.exception';
 import { ReportData, ReportStudentSummary } from '../templates/report-data.types';
 import { buildAdmissionPredictionSections, AdmissionPredictionDetailRow, AdmissionPredictionChoiceRow } from '../templates/sections/admission-prediction.section';
 import { buildFinancialPlanningSections } from '../templates/sections/financial-planning.section';
 import { buildScholarshipEligibilitySections } from '../templates/sections/scholarship-eligibility.section';
 import { buildStudentProgressSections } from '../templates/sections/student-progress.section';
+import { buildCollegeComparisonSections } from '../templates/sections/college-comparison.section';
+import { buildCareerRoadmapSections } from '../templates/sections/career-roadmap.section';
+import { buildAiRecommendationSections } from '../templates/sections/ai-recommendation.section';
+import { buildSavedCollegesSections } from '../templates/sections/saved-colleges.section';
 
 const MAX_DETAIL_ROWS = 6;
 
@@ -36,6 +41,7 @@ export class ReportDataAggregatorService {
     private readonly scholarshipService: ScholarshipService,
     private readonly roadmapGeneratorService: RoadmapGeneratorService,
     private readonly wishlistService: WishlistService,
+    private readonly wishlistComparisonService: WishlistComparisonService,
   ) {}
 
   async buildAdmissionPredictionData(userId: string): Promise<ReportData> {
@@ -160,6 +166,105 @@ export class ReportDataAggregatorService {
     });
 
     return this.wrap('student_progress', 'Student Progress Report', user, sections, aiSummary);
+  }
+
+  async buildCollegeComparisonData(userId: string, params?: Record<string, unknown>): Promise<ReportData> {
+    const user = await this.requireUser(userId);
+
+    let collegeIds = params?.collegeIds as string[] | undefined;
+    if (!collegeIds || collegeIds.length === 0) {
+      const wishlist = await this.wishlistService.getWishlist(userId, {} as any);
+      collegeIds = wishlist.colleges.slice(0, 4).map(c => c.collegeId);
+    }
+
+    if (collegeIds.length < 2) {
+      throw new DomainException('UNPROCESSABLE', 'Save at least 2 colleges to your wishlist (or pass collegeIds) before generating a College Comparison report.', HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+
+    const compared = await this.wishlistComparisonService.compare(userId, collegeIds.slice(0, 4));
+    const { sections, aiSummary } = buildCollegeComparisonSections(compared);
+    return this.wrap('college_comparison', 'College Comparison Report', user, sections, aiSummary);
+  }
+
+  async buildCareerRoadmapData(userId: string): Promise<ReportData> {
+    const user = await this.requireUser(userId);
+
+    const roadmap = await this.roadmapGeneratorService.getActive(userId);
+    if (!roadmap) {
+      throw new DomainException('UNPROCESSABLE', 'Generate a career roadmap before generating this report.', HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+
+    const { sections, aiSummary } = buildCareerRoadmapSections({
+      careerName: roadmap.careerName,
+      completionPercent: roadmap.analytics?.completionPercent ?? 0,
+      skillScore: roadmap.analytics?.skillScore ?? 0,
+      completedCount: roadmap.analytics?.completedCount ?? 0,
+      totalCount: roadmap.analytics?.totalCount ?? 0,
+      phases: (roadmap.phases ?? []).map(p => ({
+        label: p.label, order: p.order,
+        milestones: (p.milestones ?? []).map(m => ({ title: m.title, category: m.category, status: m.status, estimatedWeeks: m.estimatedWeeks })),
+      })),
+      achievements: (roadmap.analytics?.achievements ?? []).map(a => ({ label: a.label, earnedAt: a.earnedAt })),
+    });
+
+    return this.wrap('career_roadmap', 'Career Roadmap Report', user, sections, aiSummary);
+  }
+
+  async buildAiRecommendationData(userId: string): Promise<ReportData> {
+    const user = await this.requireUser(userId);
+
+    const predictionDocs = await this.predictionModel.find({ userId, examCode: { $ne: 'ROI' } }).sort({ probabilityPercent: -1 }).limit(3).exec();
+    const collegeIds = Array.from(new Set(predictionDocs.map(p => p.collegeId)));
+    const colleges = await this.collegeRepo.findByIds(collegeIds);
+    const collegeById = new Map(colleges.map((c: any) => [String(c.id ?? c._id), c]));
+
+    const recommendedColleges = await Promise.all(predictionDocs.map(async p => {
+      const college = collegeById.get(p.collegeId) as any;
+      const course = college?.courses?.find((c: any) => c.courseId === p.courseId);
+      const roi = await this.predictionService.getRoi(userId, p.collegeId, p.courseId).catch(() => null);
+      return {
+        collegeName: college?.name ?? p.collegeId, courseName: course?.name ?? p.courseId,
+        band: p.probabilityBand!, probabilityPercent: p.probabilityPercent!,
+        roiPercent: roi?.roiPercent ?? null,
+      };
+    }));
+
+    const scholarshipRecs = await this.scholarshipService.getRecommended(userId, 3).catch(() => []);
+    const recommendedScholarships = scholarshipRecs.map(r => ({
+      name: r.scholarship.name, tierLabel: r.tierLabel,
+      awardDisplay: r.scholarship.awardAmount.displayText
+        ?? (r.scholarship.awardAmount.type === 'percentage' ? `${r.scholarship.awardAmount.value}% of fees` : `₹${r.scholarship.awardAmount.value.toLocaleString('en-IN')}`),
+    }));
+
+    const roadmap = await this.roadmapGeneratorService.getActive(userId).catch(() => null);
+    const nextMilestoneRaw = roadmap
+      ? [...(roadmap.phases ?? [])].sort((a, b) => a.order - b.order).flatMap(p => p.milestones ?? []).find(m => m.status === 'not_started' || m.status === 'in_progress')
+      : null;
+    const nextMilestone = nextMilestoneRaw ? { title: nextMilestoneRaw.title, estimatedWeeks: nextMilestoneRaw.estimatedWeeks } : null;
+
+    const { sections, aiSummary } = buildAiRecommendationSections({ colleges: recommendedColleges, scholarships: recommendedScholarships, nextMilestone });
+    return this.wrap('ai_recommendation', 'AI Recommendation Report', user, sections, aiSummary);
+  }
+
+  async buildSavedCollegesData(userId: string): Promise<ReportData> {
+    const user = await this.requireUser(userId);
+
+    const wishlist = await this.wishlistService.getWishlist(userId, {} as any);
+    if (wishlist.colleges.length === 0) {
+      throw new DomainException('UNPROCESSABLE', 'Save at least one college to your wishlist before generating this report.', HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+
+    const listNameById = new Map(wishlist.lists.map(l => [l.id, l.name]));
+    const rows = wishlist.colleges.map(c => ({
+      collegeName: c.college.name,
+      listNames: c.listIds.map(id => listNameById.get(id)).filter((n): n is string => !!n),
+      status: c.status,
+      admissionProbability: c.enrichment?.admissionProbability ?? null,
+      savedAt: c.savedAt,
+    }));
+
+    const { sections, aiSummary } = buildSavedCollegesSections(rows);
+    return this.wrap('saved_colleges', 'Saved Colleges Report', user, sections, aiSummary);
   }
 
   // ── Shared helpers ─────────────────────────────────────────────────────

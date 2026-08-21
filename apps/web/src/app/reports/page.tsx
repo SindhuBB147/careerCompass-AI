@@ -10,13 +10,13 @@ import { ReportPreviewModal } from './components/ReportPreviewModal';
 
 const REPORT_CARDS: ReportCardDef[] = [
   { key: 'admission_prediction', icon: '📄', title: 'Admission Prediction Report', description: 'Probability bands, ROI, placement estimates, and choice-filling order for your shortlisted colleges.', live: true },
-  { key: 'college_comparison', icon: '🏫', title: 'College Comparison Report', description: 'Side-by-side comparison of up to 4 colleges — fees, placements, ROI, and AI recommendation.', live: false },
+  { key: 'college_comparison', icon: '🏫', title: 'College Comparison Report', description: 'Side-by-side comparison of up to 4 colleges — fees, placements, ROI, and AI recommendation.', live: true },
   { key: 'financial_planning', icon: '💰', title: 'Financial Planning Report', description: 'Fee breakdown, scholarship savings, loan/EMI estimates, and ROI across your shortlist.', live: true },
   { key: 'scholarship_eligibility', icon: '🎓', title: 'Scholarship Eligibility Report', description: 'Every matched scholarship, your eligibility score, and estimated potential savings.', live: true },
-  { key: 'career_roadmap', icon: '🛣️', title: 'Career Roadmap Report', description: 'Your semester-wise plan, skills, certifications, and completion progress.', live: false },
-  { key: 'ai_recommendation', icon: '🤖', title: 'AI Recommendation Report', description: 'Personalized AI insights across colleges, courses, scholarships, and career strategy.', live: false },
+  { key: 'career_roadmap', icon: '🛣️', title: 'Career Roadmap Report', description: 'Your semester-wise plan, skills, certifications, and completion progress.', live: true },
+  { key: 'ai_recommendation', icon: '🤖', title: 'AI Recommendation Report', description: 'Personalized AI insights across colleges, courses, scholarships, and career strategy.', live: true },
   { key: 'student_progress', icon: '📊', title: 'Student Progress Report', description: 'Profile completion, saved colleges, predictions, scholarships, and roadmap progress at a glance.', live: true },
-  { key: 'saved_colleges', icon: '📚', title: 'Saved Colleges Report', description: 'Your wishlist — dream/target/safe colleges with admission probability and financial summary.', live: false },
+  { key: 'saved_colleges', icon: '📚', title: 'Saved Colleges Report', description: 'Your wishlist — dream/target/safe colleges with admission probability and financial summary.', live: true },
 ];
 
 function SignInPrompt() {

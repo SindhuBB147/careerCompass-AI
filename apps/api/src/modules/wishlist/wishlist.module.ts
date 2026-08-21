@@ -60,6 +60,6 @@ import { UsersModule } from '../users/users.module';
     WishlistEnrichmentService, WishlistService, RecentlyViewedService, WishlistComparisonService,
     WishlistInsightsService, WishlistAdmissionTrackingService, WishlistShareService, WishlistAnalyticsService,
   ],
-  exports: [SavedCollegeRepository, WishlistService, RecentlyViewedService],
+  exports: [SavedCollegeRepository, WishlistService, RecentlyViewedService, WishlistComparisonService],
 })
 export class WishlistModule {}

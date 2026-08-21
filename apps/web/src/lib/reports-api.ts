@@ -6,7 +6,9 @@
 
 import { apiClient } from './api-client';
 
-export type ReportType = 'admission_prediction' | 'financial_planning' | 'scholarship_eligibility' | 'student_progress';
+export type ReportType =
+  | 'admission_prediction' | 'financial_planning' | 'scholarship_eligibility' | 'student_progress'
+  | 'college_comparison' | 'career_roadmap' | 'ai_recommendation' | 'saved_colleges';
 export type ReportFormat = 'pdf' | 'xlsx' | 'csv' | 'html';
 
 export interface ReportMetadata {
@@ -46,6 +48,10 @@ export const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   financial_planning: 'Financial Planning Report',
   scholarship_eligibility: 'Scholarship Eligibility Report',
   student_progress: 'Student Progress Report',
+  college_comparison: 'College Comparison Report',
+  career_roadmap: 'Career Roadmap Report',
+  ai_recommendation: 'AI Recommendation Report',
+  saved_colleges: 'Saved Colleges Report',
 };
 
 export function formatBytes(bytes: number): string {

@@ -63,6 +63,10 @@ export class ReportGeneratorService {
       case 'financial_planning': return this.aggregator.buildFinancialPlanningData(userId, params);
       case 'scholarship_eligibility': return this.aggregator.buildScholarshipEligibilityData(userId);
       case 'student_progress': return this.aggregator.buildStudentProgressData(userId);
+      case 'college_comparison': return this.aggregator.buildCollegeComparisonData(userId, params);
+      case 'career_roadmap': return this.aggregator.buildCareerRoadmapData(userId);
+      case 'ai_recommendation': return this.aggregator.buildAiRecommendationData(userId);
+      case 'saved_colleges': return this.aggregator.buildSavedCollegesData(userId);
       default:
         throw new DomainException('UNPROCESSABLE', `Report type "${reportType}" is not yet supported.`, HttpStatus.UNPROCESSABLE_ENTITY);
     }

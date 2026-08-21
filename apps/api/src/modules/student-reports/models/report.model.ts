@@ -5,6 +5,7 @@ export type GeneratedReportDocument = GeneratedReport & Document;
 
 export const REPORT_TYPES = [
   'admission_prediction', 'financial_planning', 'scholarship_eligibility', 'student_progress',
+  'college_comparison', 'career_roadmap', 'ai_recommendation', 'saved_colleges',
 ] as const;
 export type ReportType = typeof REPORT_TYPES[number];
 
