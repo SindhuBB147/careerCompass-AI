@@ -22,6 +22,8 @@ export interface Citation {
   sourceId: string;
   title: string;
   snippet: string;
+  page?: number | null;
+  pageRange?: string | null;
 }
 
 export interface ChatResponseMessage {

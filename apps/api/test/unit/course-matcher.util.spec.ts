@@ -83,8 +83,9 @@ describe('course-matcher.util', () => {
       expect(cats).toContain('EWS');
     });
 
-    it('COMEDK has no category taxonomy (merit-only)', () => {
-      expect(allowedCategoriesForExam('COMEDK')).toBeNull();
+    it('COMEDK exposes only the seat types represented in its verified source', () => {
+      expect(allowedCategoriesForExam('COMEDK')).toEqual(['GM', 'KKR']);
+      expect(allowedCategoriesForExam('COMEDK')).not.toContain('SC');
     });
   });
 

@@ -53,11 +53,9 @@ export const KCET_ENGINEERING_COURSES = [
 
 export const KCET_CATEGORIES = ['GM', 'SC', 'ST', 'Cat-1', '2A', '2B', '3A', '3B'];
 
-export const KCET_HORIZONTAL_RESERVATIONS = [
-  'Rural Quota', 'Kannada Medium', 'Kalyana Karnataka', 'PwD', 'Defence / Ex-Defence',
-  'NCC', 'Sports', 'CAPF', 'CRPF', 'CISF', 'BSF', 'ITBP',
-  'Jammu & Kashmir Migrants', 'Linguistic Minority', 'Religious Minority',
-];
+// The imported KEA cutoff files carry explicit R (rural) and K (Kannada
+// medium) categories. Other horizontal reservations are not represented.
+export const KCET_HORIZONTAL_RESERVATIONS = ['Rural Quota', 'Kannada Medium'];
 
 export const COMEDK_COURSES = [
   'Computer Science & IT',
@@ -74,6 +72,9 @@ export const COMEDK_COURSES = [
   'Textile',
   'Design / Planning',
 ];
+
+/** Seat type present in the currently imported verified COMEDK source. */
+export const COMEDK_SEAT_TYPES = ['GM', 'KKR'];
 
 export const NEET_COURSES = [
   'MBBS', 'BDS', 'BAMS', 'BUMS', 'BHMS', 'BNYS', 'B.V.Sc & A.H',

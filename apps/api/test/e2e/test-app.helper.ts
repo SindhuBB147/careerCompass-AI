@@ -15,7 +15,7 @@ export async function createTestApp(): Promise<INestApplication> {
   process.env.JWT_ACCESS_SECRET ??= 'e2e_test_access_secret_key_1234567890_super_secret';
   process.env.JWT_REFRESH_SECRET ??= 'e2e_test_refresh_secret_key_1234567890_super_secret';
   process.env.SECURITY_ENCRYPTION_KEY ??= '0'.repeat(64);
-  process.env.AI_SERVICE_URL ??= 'http://localhost:8000';
+  process.env.AI_SERVICE_URL ??= 'http://127.0.0.1:8000';
   process.env.AI_SERVICE_INTERNAL_TOKEN ??= 'e2e-test-shared-secret';
   delete process.env.GOOGLE_CLIENT_ID; // exercised explicitly as the "not configured" case
 

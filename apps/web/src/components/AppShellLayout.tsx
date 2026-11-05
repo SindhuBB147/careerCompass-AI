@@ -8,16 +8,15 @@ import { useAdminAuth } from '../contexts/AdminAuthContext';
 import { NotificationBell } from './notifications/NotificationBell';
 import { ProfileMenu } from './layout/ProfileMenu';
 import { HeaderLoginButton } from './layout/HeaderLoginButton';
+import { HeaderWishlistButton } from './layout/HeaderWishlistButton';
 
 const NAV_LINKS = [
   { href: '/colleges', label: 'Colleges' },
-  { href: '/wishlist', label: 'Wishlist' },
   { href: '/predictions', label: 'Predictions' },
   { href: '/counsellor', label: 'AI Counsellor' },
   { href: '/scholarships', label: 'Scholarships' },
   { href: '/financial-planner', label: 'Financials' },
   { href: '/roadmap', label: 'Roadmap' },
-  { href: '/reports', label: 'Reports' },
 ];
 
 export function AppShellLayout({ children }: { children: React.ReactNode }) {
@@ -54,6 +53,7 @@ export function AppShellLayout({ children }: { children: React.ReactNode }) {
 
           <div className="site-header-actions">
             {isAuthenticated && <NotificationBell />}
+            {isAuthenticated && <HeaderWishlistButton />}
             {isAuthenticated ? (
               <ProfileMenu />
             ) : (

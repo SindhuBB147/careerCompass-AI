@@ -349,7 +349,7 @@ function LoginHistoryCard({ history, accessToken, onChanged }: { history: LoginH
               </span>
             </div>
             {h.status === 'success' && !h.reportedAsUnknown && (
-              <button className="btn-editorial-secondary session-revoke-btn" onClick={() => handleReport(h.id)}>This wasn't me</button>
+              <button className="btn-editorial-secondary session-revoke-btn" onClick={() => handleReport(h.id)}>This wasn&apos;t me</button>
             )}
           </div>
         ))}

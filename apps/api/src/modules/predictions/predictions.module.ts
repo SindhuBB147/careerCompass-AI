@@ -7,7 +7,9 @@ import { IsEnum, IsOptional, IsString } from 'class-validator';
 import { Prediction, PredictionSchema } from './models/prediction.model';
 import { PredictionService } from './services/prediction.service';
 import { PredictionEngineService } from './services/prediction-engine.service';
+import { PredictionLocationService } from './services/prediction-location.service';
 import { PredictCollegesDto } from './dto/predict-colleges.dto';
+import { College, CollegeSchema } from '../colleges/models/college.model';
 import { UsersModule } from '../users/users.module';
 import { CollegesModule } from '../colleges/colleges.module';
 import { CutoffsModule } from '../cutoffs/cutoffs.module';
@@ -45,6 +47,7 @@ export class PredictionController {
   constructor(
     private readonly svc: PredictionService,
     private readonly engine: PredictionEngineService,
+    private readonly locations: PredictionLocationService,
   ) {}
 
   /**
@@ -56,6 +59,12 @@ export class PredictionController {
   @Post('colleges') @Public()
   async predictColleges(@Body() dto: PredictCollegesDto) {
     return { success: true, data: await this.engine.predictColleges(dto) };
+  }
+
+  /** Live district choices from active college records for the prediction form. */
+  @Get('districts') @Public()
+  async districts() {
+    return { success: true, data: await this.locations.getDistricts() };
   }
 
   /** Single prediction for a specific college/course/exam. */
@@ -95,13 +104,16 @@ export class PredictionController {
 
 // ── Module ────────────────────────────────────────────────────────────────────
 
+import { forwardRef } from '@nestjs/common';
+
 @Module({
   imports: [
     MongooseModule.forFeature([{ name: Prediction.name, schema: PredictionSchema }]),
-    UsersModule, CollegesModule, CutoffsModule, ScholarshipsModule,
+    MongooseModule.forFeature([{ name: College.name, schema: CollegeSchema }]),
+    UsersModule, CollegesModule, forwardRef(() => CutoffsModule), ScholarshipsModule,
   ],
   controllers: [PredictionController],
-  providers: [PredictionService, PredictionEngineService],
+  providers: [PredictionService, PredictionEngineService, PredictionLocationService],
   exports: [PredictionService, PredictionEngineService],
 })
 export class PredictionsModule {}

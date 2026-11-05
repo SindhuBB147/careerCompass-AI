@@ -1,19 +1,21 @@
+import fs from 'fs';
+import path from 'path';
 import { Injectable, OnModuleInit } from '@nestjs/common';
 import { EventEmitter2 } from '@nestjs/event-emitter';
 import { CollegeRepository } from '../repositories/college.repository';
 import { NOTIFICATION_EVENTS } from '../../notifications/events/notification.events';
-import { CollegeDocument, Course, PlacementEntry, StudentReview, SUPPORTED_STATES } from '../models/college.model';
+import { CollegeDocument, Course, GalleryItem, ImageVerificationStatus, PlacementEntry, StudentReview, SUPPORTED_STATES } from '../models/college.model';
 import {
-  CollegeAlreadyExistsException, CollegeNotFoundException,
-  CourseAlreadyExistsException, CourseNotFoundException,
-  InvalidPlacementYearException, PlacementYearAlreadyExistsException,
+  CollegeAlreadyExistsException, CollegeNotFoundException, DuplicateCollegeCodeException,
+  CourseAlreadyExistsException, CourseNotFoundException, DuplicateImageException,
+  ImageNotFoundException, InvalidPlacementYearException, PlacementYearAlreadyExistsException,
   PlacementYearNotFoundException, SomeCollegesNotFoundException,
   UnsupportedStateException, UnknownExamCodeException,
 } from '../colleges.exceptions';
 import {
-  CompareCollegesDto, CreateCollegeDto, CreateCourseDto, CreatePlacementDto, CreateReviewDto,
-  SearchCollegesDto, UpdateCollegeDto, UpdateCourseDto, UpdatePlacementDto,
-  KARNATAKA_EXAMS,
+  AddGalleryImageDto, CompareCollegesDto, CreateCollegeDto, CreateCourseDto, CreatePlacementDto, CreateReviewDto,
+  ReorderGalleryDto, SearchCollegesDto, UpdateCollegeDto, UpdateCourseDto, UpdateGalleryImageDto, UpdatePlacementDto,
+  UpdateSeatMatrixDto, KARNATAKA_EXAMS,
 } from '../dto/college.dto';
 import { isYearInPast } from '../../../common/utils/date.util';
 
@@ -44,6 +46,10 @@ export class CollegeService implements OnModuleInit {
 
   getFacets(examCode?: string) {
     return this.repo.getFacets(examCode);
+  }
+
+  getLocationSuggestions() {
+    return this.repo.getLocationSuggestions();
   }
 
   async compare(dto: CompareCollegesDto): Promise<CollegeDocument[]> {
@@ -82,6 +88,7 @@ export class CollegeService implements OnModuleInit {
   async create(dto: CreateCollegeDto, adminId: string, ip?: string): Promise<CollegeDocument> {
     if (dto.state) this.assertKarnataka(dto.state);
     if (await this.repo.findByNameAndState(dto.name, dto.state || 'Karnataka')) throw new CollegeAlreadyExistsException();
+    if (dto.collegeId && (await this.repo.findByCollegeId(dto.collegeId))) throw new DuplicateCollegeCodeException(dto.collegeId.toUpperCase());
     const created = await this.repo.create(dto as unknown as Partial<import('../models/college.model').College>);
     await this.repo.recordAudit({ adminId, action: 'college.create', targetCollection: 'colleges', targetId: created.id, afterSnapshot: dto as any, ipAddress: ip });
     return created;
@@ -91,6 +98,10 @@ export class CollegeService implements OnModuleInit {
     if (dto.state) this.assertKarnataka(dto.state);
     const before = await this.repo.findById(id);
     if (!before) throw new CollegeNotFoundException();
+    if (dto.collegeId && dto.collegeId.toUpperCase() !== before.collegeId?.toUpperCase()) {
+      const existing = await this.repo.findByCollegeId(dto.collegeId);
+      if (existing) throw new DuplicateCollegeCodeException(dto.collegeId.toUpperCase());
+    }
     const updated = await this.repo.update(before.id, dto as unknown as Partial<import('../models/college.model').College>);
     if (!updated) throw new CollegeNotFoundException();
     await this.repo.recordAudit({ adminId, action: 'college.update', targetCollection: 'colleges', targetId: id, afterSnapshot: dto as any, ipAddress: ip });
@@ -103,15 +114,27 @@ export class CollegeService implements OnModuleInit {
     return updated;
   }
 
+  // "Delete" from the admin UI archives rather than hard-deletes — courses,
+  // seats, cutoffs and images stay attached (nothing cascades) and an
+  // archived college simply drops out of default search/public listing.
   async delete(id: string, adminId: string, ip?: string): Promise<void> {
     const college = await this.repo.findById(id);
     if (!college) throw new CollegeNotFoundException();
-    await this.repo.delete(college.id);
-    await this.repo.recordAudit({ adminId, action: 'college.delete', targetCollection: 'colleges', targetId: college.id, ipAddress: ip });
+    await this.repo.archive(college.id);
+    await this.repo.recordAudit({ adminId, action: 'college.archive', targetCollection: 'colleges', targetId: college.id, ipAddress: ip });
+  }
+
+  async restore(id: string, adminId: string, ip?: string): Promise<CollegeDocument> {
+    const college = await this.repo.findById(id);
+    if (!college) throw new CollegeNotFoundException();
+    const restored = await this.repo.restore(college.id);
+    if (!restored) throw new CollegeNotFoundException();
+    await this.repo.recordAudit({ adminId, action: 'college.restore', targetCollection: 'colleges', targetId: college.id, ipAddress: ip });
+    return restored;
   }
 
   // ── Branch (course) ─────────────────────────────────────────────────────────
-  async addCourse(collegeId: string, dto: CreateCourseDto): Promise<Course> {
+  async addCourse(collegeId: string, dto: CreateCourseDto, adminId: string = 'system_admin'): Promise<Course> {
     const courseId = dto.courseId.toUpperCase();
     const exams = dto.examsAccepted.map(e => e.toUpperCase());
     const course: Course = {
@@ -125,9 +148,12 @@ export class CollegeService implements OnModuleInit {
       feePerYear: dto.feePerYear ?? null,
       eligibility: '10+2 with Physics, Mathematics & Chemistry/CS (Min 45%)',
       cutoffRankSummary: null,
+      academicYear: null,
+      sanctionedIntake: null,
     };
     const updated = await this.repo.addCourseIfNotExists(collegeId, course);
     if (updated) {
+      await this.repo.recordAudit({ adminId, action: 'course.add', targetCollection: 'colleges', targetId: collegeId, afterSnapshot: course as any });
       this.events.emit(NOTIFICATION_EVENTS.COLLEGE_UPDATED, {
         collegeId: updated.id, collegeName: updated.name, subtype: 'course_added',
         summary: `${updated.name} added a new course: ${course.name}.`,
@@ -138,7 +164,7 @@ export class CollegeService implements OnModuleInit {
     throw new CourseAlreadyExistsException();
   }
 
-  async updateCourse(collegeId: string, courseId: string, dto: UpdateCourseDto): Promise<Course> {
+  async updateCourse(collegeId: string, courseId: string, dto: UpdateCourseDto, adminId: string = 'system_admin'): Promise<Course> {
     const normId = courseId.toUpperCase();
     const doc = await this.repo.findCourse(collegeId, normId);
     if (!doc) throw new CourseNotFoundException();
@@ -146,22 +172,37 @@ export class CollegeService implements OnModuleInit {
     if (!updated) throw new CourseNotFoundException();
     const course = updated.courses.find(c => c.courseId === normId);
     if (!course) throw new CourseNotFoundException();
+    await this.repo.recordAudit({ adminId, action: 'course.update', targetCollection: 'colleges', targetId: collegeId, afterSnapshot: dto as any });
     return course;
   }
 
-  async removeCourse(collegeId: string, courseId: string): Promise<void> {
+  async removeCourse(collegeId: string, courseId: string, adminId: string = 'system_admin'): Promise<void> {
     const normId = courseId.toUpperCase();
     const doc = await this.repo.findCourse(collegeId, normId);
     if (!doc) throw new CourseNotFoundException();
     await this.repo.removeCourse(collegeId, normId);
+    await this.repo.recordAudit({ adminId, action: 'course.remove', targetCollection: 'colleges', targetId: collegeId, beforeSnapshot: doc.courses?.[0] as any });
   }
 
-  async updateCourseFee(collegeId: string, courseId: string, feePerYear: number): Promise<Course> {
+  async updateSeatMatrix(collegeId: string, courseId: string, dto: UpdateSeatMatrixDto, adminId: string = 'system_admin'): Promise<Course> {
+    const normId = courseId.toUpperCase();
+    const doc = await this.repo.findCourse(collegeId, normId);
+    if (!doc) throw new CourseNotFoundException();
+    const updated = await this.repo.updateSeatMatrix(collegeId, normId, dto);
+    if (!updated) throw new CourseNotFoundException();
+    const course = updated.courses.find(c => c.courseId === normId);
+    if (!course) throw new CourseNotFoundException();
+    await this.repo.recordAudit({ adminId, action: 'seats.update', targetCollection: 'colleges', targetId: collegeId, afterSnapshot: dto as any });
+    return course;
+  }
+
+  async updateCourseFee(collegeId: string, courseId: string, feePerYear: number, adminId: string = 'system_admin'): Promise<Course> {
     const normId = courseId.toUpperCase();
     const updated = await this.repo.updateCourseFee(collegeId, normId, feePerYear);
     if (!updated) throw new CourseNotFoundException();
     const course = updated.courses.find(c => c.courseId === normId);
     if (!course) throw new CourseNotFoundException();
+    await this.repo.recordAudit({ adminId, action: 'course.fee_update', targetCollection: 'colleges', targetId: collegeId, afterSnapshot: { courseId: normId, feePerYear } });
     this.events.emit(NOTIFICATION_EVENTS.COLLEGE_UPDATED, {
       collegeId: updated.id, collegeName: updated.name, subtype: 'fee_changed',
       summary: `${course.name} at ${updated.name} now costs ₹${feePerYear.toLocaleString('en-IN')}/year.`,
@@ -169,8 +210,148 @@ export class CollegeService implements OnModuleInit {
     return course;
   }
 
+  // ── Images / Gallery ─────────────────────────────────────────────────────────
+  async addImage(collegeId: string, dto: AddGalleryImageDto, adminId: string = 'system_admin'): Promise<GalleryItem> {
+    const college = await this.repo.findById(collegeId);
+    if (!college) throw new CollegeNotFoundException();
+    if (college.gallery.some(g => g.url === dto.url)) throw new DuplicateImageException();
+
+    const item: GalleryItem = {
+      id: `img_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+      category: dto.category as GalleryItem['category'],
+      url: dto.url,
+      title: dto.title,
+      thumbnailUrl: dto.thumbnailUrl ?? null,
+      altText: dto.altText ?? `${college.name} — ${dto.title}`,
+      sourceUrl: dto.sourceUrl ?? null,
+      sourceName: dto.sourceName ?? null,
+      verificationStatus: (dto.verificationStatus as ImageVerificationStatus) ?? 'needs_review',
+      isPrimary: false,
+      displayOrder: college.gallery.length,
+      addedAt: new Date(),
+    };
+    const updated = await this.repo.addGalleryImage(collegeId, item);
+    if (!updated) throw new CollegeNotFoundException();
+    await this.repo.recordAudit({ adminId, action: 'image.add', targetCollection: 'colleges', targetId: collegeId, afterSnapshot: item as any });
+    if (dto.setPrimary) return this.setPrimaryImage(collegeId, item.id, adminId);
+    return item;
+  }
+
+  async updateImage(collegeId: string, imageId: string, dto: UpdateGalleryImageDto, adminId: string = 'system_admin'): Promise<GalleryItem> {
+    const existing = await this.repo.findGalleryImage(collegeId, imageId);
+    if (!existing || !existing.gallery[0]) throw new ImageNotFoundException();
+    const updated = await this.repo.updateGalleryImage(collegeId, imageId, dto as Partial<GalleryItem>);
+    if (!updated) throw new ImageNotFoundException();
+    const image = updated.gallery.find(g => g.id === imageId);
+    if (!image) throw new ImageNotFoundException();
+    // Keep the denormalized bannerImage in sync when the primary image's own URL changes.
+    if (image.isPrimary && dto.url && dto.url !== image.url) {
+      await this.repo.update(collegeId, { bannerImage: dto.url });
+    }
+    await this.repo.recordAudit({ adminId, action: 'image.update', targetCollection: 'colleges', targetId: collegeId, afterSnapshot: dto as any });
+    return image;
+  }
+
+  async removeImage(collegeId: string, imageId: string, adminId: string = 'system_admin'): Promise<void> {
+    const existing = await this.repo.findGalleryImage(collegeId, imageId);
+    if (!existing || !existing.gallery[0]) throw new ImageNotFoundException();
+    await this.repo.removeGalleryImage(collegeId, imageId);
+    await this.repo.recordAudit({ adminId, action: 'image.remove', targetCollection: 'colleges', targetId: collegeId, beforeSnapshot: existing.gallery[0] as any });
+  }
+
+  async setPrimaryImage(collegeId: string, imageId: string, adminId: string = 'system_admin'): Promise<GalleryItem> {
+    const existing = await this.repo.findGalleryImage(collegeId, imageId);
+    const target = existing?.gallery[0];
+    if (!target) throw new ImageNotFoundException();
+    const updated = await this.repo.setPrimaryImage(collegeId, imageId, target.url);
+    if (!updated) throw new ImageNotFoundException();
+    const image = updated.gallery.find(g => g.id === imageId);
+    if (!image) throw new ImageNotFoundException();
+    await this.repo.recordAudit({ adminId, action: 'image.set_primary', targetCollection: 'colleges', targetId: collegeId, afterSnapshot: { imageId } });
+    return image;
+  }
+
+  verifyImage(collegeId: string, imageId: string, adminId: string = 'system_admin'): Promise<GalleryItem> {
+    return this.setImageVerification(collegeId, imageId, 'verified', adminId);
+  }
+
+  rejectImage(collegeId: string, imageId: string, adminId: string = 'system_admin'): Promise<GalleryItem> {
+    return this.setImageVerification(collegeId, imageId, 'rejected', adminId);
+  }
+
+  private async setImageVerification(collegeId: string, imageId: string, status: ImageVerificationStatus, adminId: string = 'system_admin'): Promise<GalleryItem> {
+    const updated = await this.repo.updateGalleryImage(collegeId, imageId, { verificationStatus: status });
+    if (!updated) throw new ImageNotFoundException();
+    const image = updated.gallery.find(g => g.id === imageId);
+    if (!image) throw new ImageNotFoundException();
+    await this.repo.recordAudit({ adminId, action: `image.${status}`, targetCollection: 'colleges', targetId: collegeId, afterSnapshot: { imageId, status } });
+    return image;
+  }
+
+  async reorderGallery(collegeId: string, dto: ReorderGalleryDto, adminId: string = 'system_admin'): Promise<GalleryItem[]> {
+    if (!(await this.repo.exists(collegeId))) throw new CollegeNotFoundException();
+    const updated = await this.repo.reorderGallery(collegeId, dto.orderedIds);
+    await this.repo.recordAudit({ adminId, action: 'image.reorder', targetCollection: 'colleges', targetId: collegeId, afterSnapshot: dto as any });
+    return (updated?.gallery ?? []).slice().sort((a, b) => a.displayOrder - b.displayOrder);
+  }
+
+  // Bulk-loads researched images from data/college-images.json (see
+  // apps/api/scripts/research-college-images.py) into any college whose
+  // gallery is still empty. Never overwrites a gallery that already has
+  // entries, so a re-run can't clobber admin edits made after the last import.
+  async importCollegeImages(): Promise<{ totalProcessed: number; updatedCount: number; skippedCount: number; missingCount: number }> {
+    const jsonCandidates = [
+      path.resolve(process.cwd(), 'data/college-images.json'),
+      path.resolve(process.cwd(), 'apps/api/data/college-images.json'),
+      path.resolve(__dirname, '../../../../data/college-images.json'),
+    ];
+    const jsonPath = jsonCandidates.find(p => fs.existsSync(p));
+    if (!jsonPath) throw new Error('College images data file not found.');
+
+    type ImportRecord = {
+      collegeId: string;
+      images: Array<{
+        category: string; url: string; title: string; thumbnailUrl?: string | null; altText?: string;
+        sourceUrl?: string; sourceName?: string; verificationStatus?: ImageVerificationStatus; isPrimary?: boolean;
+      }>;
+    };
+    const records: ImportRecord[] = JSON.parse(fs.readFileSync(jsonPath, 'utf8'));
+
+    let updatedCount = 0, skippedCount = 0, missingCount = 0;
+    for (const record of records) {
+      const college = await this.repo.findById(record.collegeId);
+      if (!college) { missingCount++; continue; }
+      if (college.gallery.length > 0) { skippedCount++; continue; }
+      if (!record.images.length) { skippedCount++; continue; }
+
+      const gallery: GalleryItem[] = record.images.map((img, idx) => ({
+        id: `img_${Date.now().toString(36)}_${idx}_${Math.random().toString(36).slice(2, 6)}`,
+        category: img.category as GalleryItem['category'],
+        url: img.url,
+        title: img.title,
+        thumbnailUrl: img.thumbnailUrl ?? null,
+        altText: img.altText ?? `${college.name} — ${img.title}`,
+        sourceUrl: img.sourceUrl ?? null,
+        sourceName: img.sourceName ?? null,
+        verificationStatus: img.verificationStatus ?? 'needs_review',
+        isPrimary: !!img.isPrimary,
+        displayOrder: idx,
+        addedAt: new Date(),
+      }));
+      // Only a 'verified' image may ever populate the public-facing
+      // bannerImage (read unconditionally by cards/hero/AI-counsellor
+      // surfaces with no review gate of their own) — a 'needs_review'
+      // candidate stays in `gallery` for admin review only, exactly like
+      // the seed.ts merge path (withResearchedImages) already enforces.
+      const primary = gallery.find(g => g.isPrimary && g.verificationStatus === 'verified');
+      await this.repo.update(college.id, { gallery, bannerImage: college.bannerImage || primary?.url || '' });
+      updatedCount++;
+    }
+    return { totalProcessed: records.length, updatedCount, skippedCount, missingCount };
+  }
+
   // ── Placement ───────────────────────────────────────────────────────────────
-  async addPlacement(collegeId: string, dto: CreatePlacementDto): Promise<PlacementEntry> {
+  async addPlacement(collegeId: string, dto: CreatePlacementDto, adminId: string = 'system_admin'): Promise<PlacementEntry> {
     const entry: PlacementEntry = {
       year: dto.year,
       highestPackage: dto.highestPackage,
@@ -178,9 +359,14 @@ export class CollegeService implements OnModuleInit {
       medianPackage: dto.medianPackage,
       placementPercentage: dto.placementPercentage,
       topRecruiters: dto.topRecruiters ?? [],
+      studentsPlaced: null,
+      studentsEligible: null,
+      companiesVisited: null,
+      internshipOpportunities: null,
     };
     const updated = await this.repo.addPlacementIfNotExists(collegeId, entry);
     if (updated) {
+      await this.repo.recordAudit({ adminId, action: 'placement.add', targetCollection: 'colleges', targetId: collegeId, afterSnapshot: entry as any });
       this.events.emit(NOTIFICATION_EVENTS.COLLEGE_UPDATED, {
         collegeId: updated.id, collegeName: updated.name, subtype: 'placement_updated',
         summary: `${updated.name} published ${dto.year} placement data — ${dto.placementPercentage}% placed.`,
@@ -191,14 +377,264 @@ export class CollegeService implements OnModuleInit {
     throw new PlacementYearAlreadyExistsException(dto.year);
   }
 
-  async updatePlacement(collegeId: string, year: number, dto: UpdatePlacementDto): Promise<PlacementEntry> {
+  async updatePlacement(collegeId: string, year: number, dto: UpdatePlacementDto, adminId: string = 'system_admin'): Promise<PlacementEntry> {
     const doc = await this.repo.findPlacementByYear(collegeId, year);
     if (!doc) throw new PlacementYearNotFoundException(year);
     const updated = await this.repo.updatePlacement(collegeId, year, dto);
     if (!updated) throw new PlacementYearNotFoundException(year);
     const entry = updated.placementSummary.find(e => e.year === year);
     if (!entry) throw new PlacementYearNotFoundException(year);
+    await this.repo.recordAudit({ adminId, action: 'placement.update', targetCollection: 'colleges', targetId: collegeId, afterSnapshot: dto as any });
     return entry;
+  }
+
+  // ── Nursing Data Import ──────────────────────────────────────────────────
+  async importNursingSeats(): Promise<{ totalProcessed: number; updatedCount: number; createdCount: number }> {
+    const csvCandidates = [
+      path.resolve(process.cwd(), 'data/karnataka_bsc_nursing_seat_matrix_2025.csv'),
+      path.resolve(process.cwd(), 'apps/api/data/karnataka_bsc_nursing_seat_matrix_2025.csv'),
+      path.resolve(__dirname, '../../../../data/karnataka_bsc_nursing_seat_matrix_2025.csv'),
+    ];
+    let csvPath = csvCandidates.find(p => fs.existsSync(p));
+    if (!csvPath) {
+      throw new Error('Nursing seat matrix CSV data file not found.');
+    }
+
+    const content = fs.readFileSync(csvPath, 'utf8');
+    const parseCSVLine = (text: string): string[] => {
+      const result: string[] = [];
+      let cur = '';
+      let inQuotes = false;
+      for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (c === '"') inQuotes = !inQuotes;
+        else if (c === ',' && !inQuotes) { result.push(cur.trim()); cur = ''; }
+        else cur += c;
+      }
+      result.push(cur.trim());
+      return result;
+    };
+
+    const lines = content.trim().split('\n');
+    const header = parseCSVLine(lines[0]);
+    const fieldIdx: Record<string, number> = {};
+    header.forEach((h, idx) => { fieldIdx[h] = idx; });
+
+    const collegesMap = new Map<string, {
+      code: string;
+      rawNameAddr: string;
+      courseType: string;
+      kkRow: string[] | null;
+      rkRow: string[] | null;
+      totalSeats: number;
+    }>();
+
+    for (let i = 1; i < lines.length; i++) {
+      if (!lines[i].trim()) continue;
+      const f = parseCSVLine(lines[i]);
+      const code = f[fieldIdx['college_code']];
+      const nameAddr = f[fieldIdx['college_name_address']];
+      const courseType = f[fieldIdx['course_type']];
+      const seatType = f[fieldIdx['seat_type']];
+      const totalSeats = parseFloat(f[fieldIdx['total_seats']]) || 0;
+      if (!code) continue;
+
+      if (!collegesMap.has(code)) {
+        collegesMap.set(code, {
+          code,
+          rawNameAddr: nameAddr,
+          courseType,
+          kkRow: null,
+          rkRow: null,
+          totalSeats: 0,
+        });
+      }
+      const item = collegesMap.get(code)!;
+      if (seatType === 'KK') item.kkRow = f;
+      else if (seatType === 'RK') { item.rkRow = f; item.totalSeats = totalSeats; }
+    }
+
+    const parseSeats = (row: string[] | null) => {
+      if (!row) return null;
+      return {
+        cat1_g: parseInt(row[fieldIdx['cat1_g']]) || 0,
+        cat1_r: parseInt(row[fieldIdx['cat1_r']]) || 0,
+        cat1_k: parseInt(row[fieldIdx['cat1_k']]) || 0,
+        cat2a_g: parseInt(row[fieldIdx['2a_g']]) || 0,
+        cat2a_r: parseInt(row[fieldIdx['2a_r']]) || 0,
+        cat2a_k: parseInt(row[fieldIdx['2a_k']]) || 0,
+        cat2b_g: parseInt(row[fieldIdx['2b_g']]) || 0,
+        cat2b_r: parseInt(row[fieldIdx['2b_r']]) || 0,
+        cat2b_k: parseInt(row[fieldIdx['2b_k']]) || 0,
+        cat3a_g: parseInt(row[fieldIdx['3a_g']]) || 0,
+        cat3a_r: parseInt(row[fieldIdx['3a_r']]) || 0,
+        cat3a_k: parseInt(row[fieldIdx['3a_k']]) || 0,
+        cat3b_g: parseInt(row[fieldIdx['3b_g']]) || 0,
+        cat3b_r: parseInt(row[fieldIdx['3b_r']]) || 0,
+        cat3b_k: parseInt(row[fieldIdx['3b_k']]) || 0,
+        st_g: parseInt(row[fieldIdx['st_g']]) || 0,
+        st_r: parseInt(row[fieldIdx['st_r']]) || 0,
+        st_k: parseInt(row[fieldIdx['st_k']]) || 0,
+        sc_g: parseInt(row[fieldIdx['sc_g']]) || 0,
+        sc_r: parseInt(row[fieldIdx['sc_r']]) || 0,
+        sc_k: parseInt(row[fieldIdx['sc_k']]) || 0,
+        gm_g: parseInt(row[fieldIdx['gm_g']]) || 0,
+        gm_r: parseInt(row[fieldIdx['gm_r']]) || 0,
+        gm_k: parseInt(row[fieldIdx['gm_k']]) || 0,
+        total: parseFloat(row[fieldIdx['kk_rk_total']]) || 0,
+      };
+    };
+
+    const parseSpecial = (row: string[] | null) => {
+      if (!row) return {};
+      const special: Record<string, number> = {};
+      const keys = [
+        'opn', 'mc1', 'ph', 'ncc', 'sports', 'scouts_guides',
+        'defence', 'defence_karnataka', 'defence_ex_defence',
+        'anglo_indian', 'capf', 'xcapf', 'gmph'
+      ];
+      for (const k of keys) {
+        const val = parseFloat(row[fieldIdx[k]]) || 0;
+        if (val > 0) special[k] = val;
+      }
+      return special;
+    };
+
+    const model = this.repo.getModel();
+    const existingColleges = await model.find({}).exec();
+    let updatedCount = 0;
+    let createdCount = 0;
+
+    for (const [code, item] of collegesMap.entries()) {
+      let nameStr = item.rawNameAddr.replace(/^"|"$/g, '').trim().replace(/\s+(UNAIDED|NT)$/i, '').trim();
+      const parts = nameStr.split(',').map(p => p.trim());
+      const mainName = parts[0];
+      const address = parts.slice(1).join(', ').trim();
+      const collegeType = (item.courseType && item.courseType.includes('GOVERNME')) ? 'Government' : 'Private';
+
+      const kkSeats = parseSeats(item.kkRow);
+      const rkSeats = parseSeats(item.rkRow);
+      const specialQuotaSeats = parseSpecial(item.rkRow);
+
+      const seatMatrix = {
+        academicYear: '2025-26',
+        totalSeats: item.totalSeats,
+        kkSeats,
+        rkSeats,
+        specialQuotaSeats,
+      };
+
+      const courseObj = {
+        courseId: `${code.toUpperCase()}-BSC-NURSING`,
+        name: 'B.Sc. Nursing',
+        degreeType: 'B.Sc. Nursing',
+        durationYears: 4,
+        intake: item.totalSeats,
+        sanctionedIntake: item.totalSeats,
+        examsAccepted: ['KCET'],
+        feePerYear: null,
+        eligibility: '10+2 with Physics, Chemistry, Biology and English with minimum aggregate marks as per KEA / INC norms.',
+        cutoffRankSummary: null,
+        discipline: 'Nursing',
+        academicYear: '2025-26',
+        seatMatrix,
+      };
+
+      let existing = existingColleges.find(c => c.collegeId && c.collegeId.toUpperCase() === code.toUpperCase());
+      if (!existing) {
+        existing = existingColleges.find(c =>
+          c.alternateAdmissionCodes?.some((ac: any) => ac.code.toUpperCase() === code.toUpperCase())
+        );
+      }
+      if (!existing) {
+        const normMain = mainName.toLowerCase().replace(/[^a-z0-9]/g, '');
+        existing = existingColleges.find(c => {
+          const normDbName = c.name.toLowerCase().replace(/[^a-z0-9]/g, '');
+          return normDbName === normMain || (c.aliasNames && c.aliasNames.some((a: string) => a.toLowerCase().replace(/[^a-z0-9]/g, '') === normMain));
+        });
+      }
+
+      if (existing) {
+        const courses = existing.courses || [];
+        const courseIdx = courses.findIndex((crc: any) =>
+          crc.courseId === courseObj.courseId ||
+          crc.name.toLowerCase() === 'b.sc. nursing' ||
+          crc.name.toLowerCase() === 'b.sc nursing' ||
+          crc.name.toLowerCase() === 'bachelor of science in nursing' ||
+          crc.name.toLowerCase() === 'nursing'
+        );
+
+        if (courseIdx !== -1) {
+          const existingCourse = courses[courseIdx];
+          courses[courseIdx] = {
+            ...existingCourse,
+            seatMatrix,
+            intake: item.totalSeats || existingCourse.intake,
+            sanctionedIntake: item.totalSeats || existingCourse.sanctionedIntake,
+            academicYear: '2025-26',
+          };
+        } else {
+          courses.push(courseObj as any);
+        }
+
+        await model.updateOne(
+          { _id: existing._id },
+          { $set: { courses, lastDataUpdate: new Date() } }
+        ).exec();
+        updatedCount++;
+      } else {
+        const slug = `${code.toLowerCase()}-${mainName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')}`;
+        await model.create({
+          collegeId: code.toUpperCase(),
+          name: mainName,
+          slug,
+          aliasNames: [nameStr],
+          state: 'Karnataka',
+          city: 'Bengaluru',
+          collegeType,
+          affiliatedUniversity: 'RGUHS',
+          establishedYear: null,
+          aicteApproved: null,
+          rating: null,
+          reviewsCount: null,
+          campusSizeAcres: null,
+          studentCount: item.totalSeats,
+          facultyCount: null,
+          bannerImage: '',
+          logo: '',
+          description: `${mainName} located in Karnataka. Offers recognized Nursing programs under KEA seat matrix allocation.`,
+          highlights: ['KEA Recognized', `${collegeType} College`, `Total Seat Intake: ${item.totalSeats}`],
+          accreditation: { naac: undefined, nbaCourses: [] },
+          contact: { address: address || nameStr, googleMapQuery: `${mainName}, Karnataka` },
+          feeBreakdown: { tuitionFee: 0, totalAnnualFee: 0 },
+          hostelInfo: {},
+          gallery: [],
+          courses: [courseObj],
+          placementSummary: [],
+          admissionProcess: [
+            { stepNumber: 1, title: 'KEA Application', description: 'Register and submit application via Karnataka Examinations Authority (KEA).' },
+            { stepNumber: 2, title: 'Counselling & Option Entry', description: 'Participate in KEA option entry for B.Sc. Nursing seat allotment.' },
+          ],
+          admissionRoutes: [
+            { route: 'KCET / KEA', eligibility: '10+2 with PCB & English', process: 'KEA Counselling Seat Allotment' },
+          ],
+          reviewsList: [],
+          about: { summary: `${mainName} is a recognized nursing institution in Karnataka offering B.Sc. Nursing.`, history: '', vision: '', mission: '' },
+          campus: { description: '', architectureHighlights: [], facilities: [] },
+          cutoffs: [],
+          metadata: {
+            dataVerified: true,
+            lastVerified: new Date(),
+            dataSources: ['Official KEA B.Sc Nursing Seat Matrix 2025-26'],
+            dataVersion: '2025-26',
+          },
+          isVerified: true,
+        });
+        createdCount++;
+      }
+    }
+
+    return { totalProcessed: collegesMap.size, updatedCount, createdCount };
   }
 
   private assertKarnataka(state: string) {

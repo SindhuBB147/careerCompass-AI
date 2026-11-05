@@ -59,8 +59,8 @@ describe('WishlistInsightsService', () => {
   });
 
   afterAll(async () => {
-    await mongoose.disconnect();
-    await mongod.stop();
+    if (connection) await mongoose.disconnect();
+    if (mongod) await mongod.stop();
   });
 
   it('returns an empty insight set for a user with nothing saved', async () => {

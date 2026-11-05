@@ -96,6 +96,17 @@ async def test_gemini_generate_stream_falls_back_to_base_default_and_fills_usage
     assert usage_sink == {"tokens_in": 3, "tokens_out": 7}
 
 
+@respx.mock
+async def test_gemini_rejects_empty_or_malformed_candidate_for_pipeline_fallback():
+    respx.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash:generateContent").mock(
+        return_value=Response(200, json={"candidates": []})
+    )
+    provider = GeminiProvider(api_key="gm-test", model="gemini-1.5-flash")
+    import pytest
+    with pytest.raises(ValueError, match="no usable candidate"):
+        await provider.generate("system", HISTORY, "query")
+
+
 # ── Ollama ────────────────────────────────────────────────────────────────────
 
 @respx.mock
@@ -138,7 +149,8 @@ async def test_fallback_provider_answers_from_context_block_and_is_degraded():
     )
     provider = FallbackTemplateProvider()
     result = await provider.generate(system_prompt, HISTORY, "Which college can I get?")
-    assert "RVCE" in result.text
+    assert "verified record" in result.text
+    assert "RVCE" not in result.text
     assert result.degraded is True
     assert result.provider == "fallback"
 
@@ -147,7 +159,60 @@ async def test_fallback_provider_admits_no_data_when_context_heading_absent():
     system_prompt = "Header text with no context section in this prompt at all."
     provider = FallbackTemplateProvider()
     result = await provider.generate(system_prompt, HISTORY, "Some question")
-    assert "don't have verified data" in result.text
+    assert "What specific exam" in result.text
+
+
+async def test_fallback_provider_gives_basic_kcet_comedk_guidance_without_cutoff_claims():
+    provider = FallbackTemplateProvider()
+    prompt = "## Context\n(no relevant data retrieved for this query)"
+    result = await provider.generate(prompt, [], "Explain the difference between KCET and COMEDK.")
+    assert "## KCET vs COMEDK" in result.text
+    assert "Rule-based offline guidance" not in result.text
+    assert "Available CareerCompass context" not in result.text
+    assert "KEA" in result.text and "separate entrance" in result.text
+    assert "closing rank" not in result.text
+    assert result.provider == "fallback" and result.degraded is True
+
+
+async def test_fallback_provider_explains_cutoff_concept_but_never_invents_a_rank():
+    provider = FallbackTemplateProvider()
+    result = await provider.generate(
+        "## Context\n(no relevant data retrieved for this query)", [], "What does closing rank mean?"
+    )
+    assert "last candidate allotted" in result.text
+    assert "does not guarantee" in result.text
+    assert "verified record" in result.text
+    assert "#" not in result.text
+
+
+async def test_fallback_provider_answers_branch_and_skill_questions():
+    provider = FallbackTemplateProvider()
+    prompt = "## Context\n(no relevant data retrieved for this query)"
+    cse_ise = await provider.generate(prompt, [], "What is the difference between CSE and ISE?")
+    software = await provider.generate(prompt, [], "Which skills should I learn for software development?")
+    assert "CSE and ISE share" in cse_ise.text
+    assert "Git" in software.text and "data structures" in software.text
+
+
+async def test_fallback_provider_has_relevant_roadmaps_and_never_echoes_internal_prompt():
+    provider = FallbackTemplateProvider()
+    for query, expected in [
+        ("Give me a Java developer roadmap", "Java developer roadmap"),
+        ("How do I prepare for a software interview?", "Software interview preparation"),
+        ("How can I prepare my resume for an internship?", "Internship preparation"),
+        ("How do I start learning cybersecurity?", "Cybersecurity roadmap"),
+    ]:
+        result = await provider.generate("## Context\nINTERNAL MEMORY: hidden", [], query)
+        assert expected.lower() in result.text.lower()
+        assert "INTERNAL MEMORY" not in result.text
+        assert "system prompt" not in result.text.lower()
+
+
+async def test_fallback_unsupported_question_asks_for_clarification_without_inventing():
+    provider = FallbackTemplateProvider()
+    result = await provider.generate("", [], "What is the exact 2027 scholarship cutoff for X?")
+    assert "verified record" in result.text
+    assert "chance" not in result.text.lower()
 
 
 async def test_fallback_provider_stream_uses_base_default_and_zero_usage():

@@ -233,20 +233,18 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 
 /* — Sticky/glass header, reusing .site-header's exact blur idiom — */
 .chat-header {
-  /* Sticks directly below the site's own sticky nav (.site-header, 84px
-     tall / 68px ≤640px) rather than at top:0, which would otherwise
-     overlap and hide behind it (.site-header has the higher z-index). */
   position: sticky; top: 84px; z-index: 20;
   display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 14px 20px; margin-bottom: 24px;
-  background-color: rgba(248, 248, 246, 0.94);
+  padding: 12px 18px; margin-bottom: 8px;
+  background-color: var(--card-bg, #ffffff);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--border-color); border-radius: 20px;
+  border: 1px solid var(--border-color); border-radius: 16px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
 }
 .chat-header-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .chat-avatar-mark {
   width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0;
-  background: linear-gradient(135deg, var(--accent-blue), #111111);
+  background: var(--accent-blue);
   display: flex; align-items: center; justify-content: center; color: #FFF;
 }
 .chat-header-text { display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
@@ -261,7 +259,84 @@ h1, h2, h3, h4, h5, h6, .font-serif {
   animation: chat-bubble-in 0.25s cubic-bezier(0.16, 1, 0.3, 1);
 }
 .chat-message-bubble[data-role='user'] { background-color: var(--text-primary); color: #FFFFFF; }
-.chat-message-bubble[data-role='assistant'] { background-color: var(--bg-main); border: 1px solid var(--border-color); color: var(--text-primary); }
+.chat-message-bubble[data-role='assistant'] { background-color: var(--card-bg, #ffffff); border: 1px solid var(--border-color); color: var(--text-primary); }
+
+/* Counselor bubbles use fixed high-contrast colors in both theme modes. */
+.counsellor-page .chat-message-user,
+.counsellor-page .chat-message-assistant {
+  color: #fff;
+  max-width: min(85%, 760px);
+  overflow-wrap: anywhere;
+}
+.counsellor-page .chat-message-user { background: #2563eb; border: 1px solid #2563eb; }
+.counsellor-page .chat-message-assistant { background: #252a32; border: 1px solid #414956; }
+.counsellor-page .chat-message-user .chat-markdown,
+.counsellor-page .chat-message-assistant .chat-markdown { color: #fff !important; }
+.counsellor-page .chat-message-assistant .chat-confidence-badge { color: #fff; }
+.counsellor-page .chat-message-assistant .chat-message-actions { border-color: #414956; }
+.counsellor-page .chat-message-assistant .chat-action-btn { color: #d1d5db; }
+.counsellor-page .chat-message-assistant .chat-action-btn:hover,
+.counsellor-page .chat-message-assistant .chat-action-btn:focus-visible { color: #fff; background: #3a424e; border-color: #778293; }
+.counsellor-page .chat-message-assistant .chat-action-btn[aria-disabled='true'] { color: #a0a8b4; }
+.counsellor-page .chat-message-assistant button,
+.counsellor-page .chat-message-assistant a { color: #b9d2ff; }
+.counsellor-page .chat-message-assistant button.btn-editorial-secondary {
+  color: #fff !important; border-color: #667085 !important;
+}
+.counsellor-page .chat-message-assistant button.btn-editorial-secondary:hover {
+  color: #fff !important; border-color: #9ca3af !important; background: #3a424e !important;
+}
+.counsellor-page .chat-message-assistant button.badge-editorial {
+  color: #fff !important; background: #353c47 !important; border-color: #596373 !important;
+}
+.counsellor-page .chat-message-assistant button.badge-editorial:hover { background: #414b59 !important; }
+.counsellor-page .chat-message-assistant [style*='--text-muted'] { color: #d1d5db !important; }
+.counsellor-page .chat-typing-dot { background: #d1d5db; }
+.counsellor-page .chat-input-shell {
+  background: #fff;
+  border-color: #9ca3af !important;
+}
+.counsellor-page .chat-input-shell:focus-within {
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
+}
+.counsellor-page .chat-input-textarea {
+  color: #111827 !important;
+  caret-color: #2563eb;
+}
+.counsellor-page .chat-input-textarea::placeholder { color: #6b7280; opacity: 1; }
+.counsellor-page .chat-input-textarea::selection { color: #111827; background: #bfdbfe; }
+.counsellor-page .chat-send-button {
+  background: #2563eb !important;
+  color: #fff !important;
+  transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
+}
+.counsellor-page .chat-send-button:hover:not(:disabled) { background: #1d4ed8 !important; }
+.counsellor-page .chat-send-button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
+.counsellor-page .chat-send-button:disabled {
+  background: #d1d5db !important;
+  color: #4b5563 !important;
+  opacity: 1 !important;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+.counsellor-page .chat-input-shell:has(.chat-input-textarea:disabled) { background: #f3f4f6; }
+.counsellor-page .chat-suggestion-card {
+  min-height: 98px;
+  border-color: #9ca3af !important;
+}
+.counsellor-page .chat-suggestion-card:hover,
+.counsellor-page .chat-suggestion-card:focus-visible {
+  border-color: #2563eb !important;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16) !important;
+}
+.counsellor-page .chat-suggestion-card > span:last-child { color: #595959 !important; }
+.counsellor-page .chat-suggestion-icon { color: #1d4ed8 !important; }
+.counsellor-page { --text-muted: #595959; --text-secondary: #4b5563; }
+@media (max-width: 640px) {
+  .counsellor-page .chat-message-user,
+  .counsellor-page .chat-message-assistant { max-width: calc(100% - 44px); padding: 14px 16px !important; }
+}
 
 /* — Confidence badge: replaces the bubble's old hardcoded hex dict with
    the same success/warning/danger tones .admin-status-* already uses — */
@@ -292,13 +367,10 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 .chat-action-btn[aria-disabled='true']:hover { border-color: transparent; color: var(--text-muted); background: none; }
 
 /* — Welcome screen — */
-.chat-welcome { padding: 48px 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
-.chat-welcome-mark { width: 64px; height: 64px; border-radius: 18px; background: linear-gradient(135deg, var(--accent-blue), #111111); display: flex; align-items: center; justify-content: center; color: #FFF; margin-bottom: 8px; }
-.chat-suggestion-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; width: 100%; max-width: 720px; margin-top: 20px; text-align: left; }
-.chat-suggestion-card {
-  display: flex; align-items: center; gap: 12px; padding: 16px 18px !important; cursor: pointer;
-  font-family: var(--font-body); font-size: 14px; color: var(--text-primary); text-align: left;
-}
+.chat-welcome { padding: 40px 16px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.chat-welcome-mark { width: 60px; height: 60px; border-radius: 16px; background: var(--accent-blue); display: flex; align-items: center; justify-content: center; color: #FFF; margin-bottom: 8px; box-shadow: 0 4px 14px rgba(45, 110, 163, 0.25); }
+.chat-suggestion-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; width: 100%; max-width: 720px; margin-top: 24px; text-align: left; }
+.chat-suggestion-card:hover { transform: translateY(-2px); border-color: var(--accent-blue) !important; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.05); }
 .chat-suggestion-emoji { font-size: 20px; flex-shrink: 0; }
 
 /* — Structured result cards (College/Scholarship live cards + lighter citation cards) — */
@@ -358,6 +430,11 @@ h1, h2, h3, h4, h5, h6, .font-serif {
   outline: 2px solid var(--accent-blue); outline-offset: 2px;
 }
 
+/* — SVG rendering & flex-shrink protection — */
+.counsellor-page svg {
+  flex-shrink: 0;
+}
+
 /* AI COUNSELLOR — page-scoped dark mode. The public app has no global
    theme system; dark mode is opted into locally for this page via
    prefers-color-scheme, without touching the shared :root variables used
@@ -379,13 +456,51 @@ h1, h2, h3, h4, h5, h6, .font-serif {
        Paint it explicitly so page background and text color actually match. */
     background-color: var(--bg-main);
   }
+  .counsellor-page .btn-editorial-primary,
+  .counsellor-page .btn-primary {
+    background-color: #F2F2F0 !important;
+    color: #15181C !important;
+  }
+  .counsellor-page .btn-editorial-primary:hover,
+  .counsellor-page .btn-primary:hover {
+    background-color: var(--accent-blue) !important;
+    color: #FFFFFF !important;
+  }
+  .counsellor-page .chat-action-btn {
+    color: var(--text-secondary);
+  }
+  .counsellor-page .chat-action-btn:hover {
+    background: var(--bg-surface);
+    color: var(--text-primary);
+    border-color: var(--border-color);
+  }
+  .counsellor-page .chat-action-btn[data-active='true'] {
+    color: #5B9BD5;
+    border-color: #5B9BD5;
+    background: rgba(91, 155, 213, 0.15);
+  }
+  .counsellor-page .chat-session-icon-btn {
+    color: var(--text-secondary);
+  }
+  .counsellor-page .chat-session-icon-btn:hover {
+    color: var(--text-primary);
+    background: var(--bg-surface);
+  }
   .counsellor-page .chat-inline-code,
   .counsellor-page .chat-code-block {
     background-color: rgba(255, 255, 255, 0.08);
   }
   .counsellor-page .chat-header { background-color: rgba(21, 24, 28, 0.88); }
-  .counsellor-page .chat-message-bubble[data-role='user'] { background-color: #F2F2F0; color: #15181C; }
-  .counsellor-page .chat-action-btn:hover { background: var(--bg-main); }
+  .counsellor-page .chat-message-user { background-color: #2563eb; color: #fff; }
+  .counsellor-page .chat-message-assistant { background-color: #252a32; color: #fff; }
+  .counsellor-page .chat-input-shell { background: #252a32; border-color: #6b7280 !important; }
+  .counsellor-page .chat-input-shell:focus-within { border-color: #60a5fa !important; box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.24); }
+  .counsellor-page .chat-input-textarea { color: #fff !important; caret-color: #93c5fd; }
+  .counsellor-page .chat-input-textarea::placeholder { color: #a1a1aa; }
+  .counsellor-page .chat-input-textarea::selection { color: #fff; background: #1d4ed8; }
+  .counsellor-page .chat-input-shell:has(.chat-input-textarea:disabled) { background: #252a32; }
+  .counsellor-page .chat-suggestion-card > span:last-child { color: #d1d5db !important; }
+  .counsellor-page .chat-suggestion-icon { color: #93c5fd !important; }
   .counsellor-page .chat-result-card-skeleton { background: linear-gradient(90deg, #22262B 25%, #2A2E33 37%, #22262B 63%); background-size: 400% 100%; }
   .counsellor-page .chat-sidebar { box-shadow: 8px 0 24px rgba(0,0,0,0.5); }
 }
@@ -530,15 +645,63 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 .colleges-card { padding: 0 !important; overflow: hidden; display: flex; flex-direction: column; }
 .colleges-card-skeleton { height: 430px; background: linear-gradient(90deg, #F1F1F1 25%, #F6F6F6 37%, #F1F1F1 63%); background-size: 400% 100%; animation: colleges-shimmer 1.4s ease infinite; }
 @keyframes colleges-shimmer { 0% { background-position: 100% 50%; } 100% { background-position: 0 50%; } }
-.colleges-card-banner { height: 170px; position: relative; overflow: hidden; flex-shrink: 0; }
+.colleges-card-banner { height: 170px; position: relative; overflow: hidden; flex-shrink: 0; z-index: 2; }
 .colleges-card-banner-img { width: 100%; height: 100%; object-fit: cover; }
 .colleges-card-banner-overlay { position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,0.65) 0%, transparent 55%); }
 .colleges-card-logo { position: absolute; bottom: -22px; left: 20px; width: 52px; height: 52px; border-radius: 12px; border: 3px solid #FFF; object-fit: cover; background: #FFF; box-shadow: 0 6px 16px rgba(0,0,0,0.15); }
 .colleges-card-badges-top { position: absolute; top: 14px; left: 14px; display: flex; gap: 6px; flex-wrap: wrap; }
+
+/* Wishlist / favorite button — position:absolute inside .colleges-card-banner.
+   The banner's z-index:2 stacking context lifts this above the overlay link (z-index:1).
+   Do NOT add position:relative or position:static — that breaks the corner placement. */
 .colleges-card-favorite {
-  position: absolute; top: 12px; right: 12px; width: 32px; height: 32px; border-radius: 50%; border: none;
-  background: rgba(255,255,255,0.92); color: #E0245E; font-size: 16px; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  z-index: 3;
+  /* 40×40 visible circle; padding extends the hit area to touch-safe 44px */
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  color: #E0245E;
+  font-size: 17px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.10);
+  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), box-shadow 0.18s ease, background 0.18s ease;
+  /* Extend click area without changing visual size */
+  -webkit-tap-highlight-color: transparent;
 }
+
+.colleges-card-favorite:hover {
+  transform: scale(1.12);
+  box-shadow: 0 6px 18px rgba(224, 36, 94, 0.28), 0 2px 6px rgba(0, 0, 0, 0.14);
+  background: rgba(255, 255, 255, 0.97);
+}
+
+.colleges-card-favorite:active {
+  transform: scale(0.96);
+  transition-duration: 0.08s;
+}
+
+.colleges-card-favorite:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 3px;
+}
+
+/* Saved state — filled heart gets a warm pink tint on the background */
+.colleges-card-favorite[aria-pressed="true"] {
+  background: rgba(255, 235, 240, 0.95);
+  color: #E0245E;
+}
+
 .colleges-card-body { padding: 30px 20px 20px; flex: 1; display: flex; flex-direction: column; gap: 14px; }
 .colleges-card-title-row { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
 .colleges-card-title { font-size: 19px; line-height: 1.25; margin: 0; }
@@ -552,6 +715,56 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 .colleges-card-cta { flex: 1; text-align: center; padding: 11px 16px !important; font-size: 13px !important; }
 .colleges-card-compare { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-secondary); cursor: pointer; white-space: nowrap; }
 .colleges-card-compare input { accent-color: var(--accent-blue); width: 15px; height: 15px; }
+
+/* ── Full-card clickable overlay link (Airbnb / LinkedIn pattern) ──────────
+   .colleges-card-overlay-link: Absolutely-stretched invisible <a> at z-index 1.
+   Interactive children (buttons, labels, links) sit above it at z-index 2.
+   .colleges-card--clickable: Activates hover elevation + scale + pointer cursor.
+   ─────────────────────────────────────────────────────────────────────────── */
+.colleges-card-overlay-link {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  border-radius: inherit;
+  /* Visually hidden — the card content provides the visual affordance */
+  background: transparent;
+  text-decoration: none;
+  color: transparent;
+  cursor: pointer;
+}
+
+/* Keyboard focus ring on the overlay link */
+.colleges-card-overlay-link:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+}
+
+/* Hover & active state for the clickable card */
+.colleges-card--clickable {
+  cursor: pointer;
+  transition:
+    transform 0.22s cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 0.22s cubic-bezier(0.16, 1, 0.3, 1) !important;
+}
+
+.colleges-card--clickable:hover {
+  transform: translateY(-3px) scale(1.01) !important;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.09) !important;
+}
+
+.colleges-card--clickable:active {
+  transform: translateY(-1px) scale(1.005) !important;
+  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.07) !important;
+  transition-duration: 0.08s !important;
+}
+
+/* Suppress the generic .card-editorial:hover when the clickable variant
+   handles it — avoids double-stacking transform values */
+.colleges-card--clickable.card-editorial:hover {
+  transform: translateY(-3px) scale(1.01) !important;
+  box-shadow: 0 20px 40px rgba(0, 0, 0, 0.09) !important;
+}
+
 
 /* — Badges — */
 .colleges-badge { padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; }
@@ -987,6 +1200,7 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 .admin-inline-message { padding: 12px 16px; border-radius: 10px; font-size: 13px; }
 .admin-inline-message[data-tone='success'] { background: rgba(29,122,70,0.1); color: #1D7A46; }
 .admin-inline-message[data-tone='error'] { background: rgba(180,35,46,0.1); color: #B4232E; }
+.admin-inline-message[data-tone='info'] { background: rgba(59,111,191,0.1); color: #3B6FBF; }
 
 /* — Responsive — */
 .admin-hamburger { display: none; }

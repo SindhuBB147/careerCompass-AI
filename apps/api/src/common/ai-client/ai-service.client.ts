@@ -33,6 +33,8 @@ export interface SourceCitation {
   source_id: string;
   title: string;
   snippet: string;
+  page_number?: number | null;
+  page_range?: string | null;
 }
 
 export interface ActionButton {
@@ -79,6 +81,29 @@ export interface KnowledgeStatusResponse {
 export interface ReindexResponse {
   reindexed_documents: number;
   reindexed_chunks: number;
+}
+
+export interface KnowledgeCategory {
+  code: string;
+  label: string;
+  description: string | null;
+}
+
+export interface KnowledgeCategoriesResponse {
+  categories: KnowledgeCategory[];
+}
+
+export interface ChunkSummary {
+  chunk_id: string;
+  chunk_index: number;
+  snippet: string;
+  page_number: number | null;
+  page_range: string | null;
+}
+
+export interface DocumentChunksResponse {
+  document_id: string;
+  chunks: ChunkSummary[];
 }
 
 // ── Prompt template admin (rag/prompt_template_store.py) ────────────────────
@@ -148,9 +173,12 @@ export class AiServiceClient {
   private readonly timeoutMs: number;
 
   constructor(private readonly config: ConfigService) {
-    this.baseUrl = (this.config.get<string>('AI_SERVICE_URL') ?? 'http://localhost:8000').replace(/\/$/, '');
+    this.baseUrl = (this.config.get<string>('AI_SERVICE_URL') ?? 'http://127.0.0.1:8000').replace(/\/$/, '');
     this.internalToken = this.config.get<string>('AI_SERVICE_INTERNAL_TOKEN') ?? undefined;
-    this.timeoutMs = Number(this.config.get<string>('AI_SERVICE_TIMEOUT_MS') ?? 30000);
+    // Gemini's HTTP client allows 60 seconds. Leave time for it to time out
+    // and let ai-service emit its deterministic fallback before Nest aborts
+    // the SSE request.
+    this.timeoutMs = Math.max(Number(this.config.get<string>('AI_SERVICE_TIMEOUT_MS') ?? 75000), 75000);
   }
 
   private headers(extra?: Record<string, string>): Record<string, string> {
@@ -201,62 +229,95 @@ export class AiServiceClient {
    * persistence/logging use, unchanged from before.
    */
   async streamQuery(payload: RagQueryPayload, res: ExpressResponse): Promise<Record<string, unknown> | null> {
-    const upstream = await fetch(`${this.baseUrl}/rag/query/stream`, {
-      method: 'POST',
-      headers: this.headers(),
-      body: JSON.stringify(payload),
-    });
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), this.timeoutMs);
+    const abortWhenClientLeaves = () => {
+      if (!res.writableEnded) controller.abort();
+    };
+    res.on('close', abortWhenClientLeaves);
+    try {
+      const upstream = await fetch(`${this.baseUrl}/rag/query/stream`, {
+        method: 'POST',
+        headers: this.headers(),
+        body: JSON.stringify(payload),
+        signal: controller.signal,
+      });
 
-    if (!upstream.ok || !upstream.body) {
-      throw new DomainException(
-        'AI_SERVICE_UNAVAILABLE',
-        'The AI Counsellor is temporarily unavailable. Please try again shortly.',
-        HttpStatus.SERVICE_UNAVAILABLE,
-      );
-    }
+      if (!upstream.ok || !upstream.body) {
+        this.logger.error(`AI service stream returned HTTP ${upstream.status}`);
+        throw new DomainException(
+          'AI_SERVICE_UNAVAILABLE',
+          upstream.status === 401
+            ? 'The counselor service authentication is misconfigured. Please contact the administrator.'
+            : 'The counselor service is unavailable. Please check that the Python AI service is running.',
+          HttpStatus.SERVICE_UNAVAILABLE,
+        );
+      }
 
-    res.setHeader('Content-Type', 'text/event-stream');
-    res.setHeader('Cache-Control', 'no-cache');
-    res.setHeader('Connection', 'keep-alive');
+      res.setHeader('Content-Type', 'text/event-stream');
+      res.setHeader('Cache-Control', 'no-cache');
+      res.setHeader('Connection', 'keep-alive');
 
-    let buffer = '';
-    let donePayload: Record<string, unknown> | null = null;
+      let buffer = '';
+      let donePayload: Record<string, unknown> | null = null;
+      const reader = upstream.body.getReader();
+      const decoder = new TextDecoder();
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
 
-    const reader = upstream.body.getReader();
-    const decoder = new TextDecoder();
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
+        let frameEnd = buffer.indexOf('\n\n');
+        while (frameEnd !== -1) {
+          const frame = buffer.slice(0, frameEnd);
+          buffer = buffer.slice(frameEnd + 2);
 
-      let frameEnd = buffer.indexOf('\n\n');
-      while (frameEnd !== -1) {
-        const frame = buffer.slice(0, frameEnd);
-        buffer = buffer.slice(frameEnd + 2);
-
-        if (frame.startsWith('event: done')) {
-          const dataLine = frame.split('\n').find(l => l.startsWith('data:'));
-          if (dataLine) {
-            try {
-              donePayload = JSON.parse(dataLine.slice('data:'.length).trim());
-              res.write(`event: done\ndata: ${JSON.stringify(normalizeRagResponse(donePayload as any))}\n\n`);
-            } catch {
-              res.write(`${frame}\n\n`); // malformed payload — fall back to raw passthrough
+          if (frame.startsWith('event: done')) {
+            const dataLine = frame.split('\n').find(l => l.startsWith('data:'));
+            if (dataLine) {
+              try {
+                donePayload = JSON.parse(dataLine.slice('data:'.length).trim());
+                res.write(`event: done\ndata: ${JSON.stringify({
+                  ...normalizeRagResponse(donePayload as any),
+                  timestamp: new Date().toISOString(),
+                })}\n\n`);
+              } catch {
+                res.write(`${frame}\n\n`);
+              }
+            } else {
+              res.write(`${frame}\n\n`);
             }
           } else {
             res.write(`${frame}\n\n`);
           }
-        } else {
-          res.write(`${frame}\n\n`);
+
+          frameEnd = buffer.indexOf('\n\n');
         }
-
-        frameEnd = buffer.indexOf('\n\n');
       }
+      if (buffer.trim()) res.write(buffer);
+      res.end();
+      return donePayload;
+    } catch (err) {
+      if (res.headersSent) {
+        if (!res.writableEnded && !res.destroyed) {
+          res.write(`event: error\ndata: ${JSON.stringify({ message: 'The counselor response was interrupted. Please try again.' })}\n\n`);
+          res.end();
+        }
+        return null;
+      }
+      if (err instanceof DomainException) throw err;
+      this.logger.error(`RAG stream failed: ${(err as Error).message}`);
+      throw new DomainException(
+        'AI_SERVICE_UNAVAILABLE',
+        controller.signal.aborted
+          ? 'The Python counselor service took too long to respond. Please check its logs and try again.'
+          : 'The Python counselor service could not be reached or its response stream failed. Please check that service and try again.',
+        HttpStatus.SERVICE_UNAVAILABLE,
+      );
+    } finally {
+      clearTimeout(timer);
+      res.off('close', abortWhenClientLeaves);
     }
-    if (buffer.trim()) res.write(buffer); // best-effort flush of any unterminated trailing bytes
-    res.end();
-
-    return donePayload;
   }
 
   async uploadKnowledge(
@@ -273,9 +334,13 @@ export class AiServiceClient {
     const params = new URLSearchParams({ doc_type: docType, uploaded_by: uploadedBy });
     if (title) params.set('title', title);
 
+    // Deliberately not this.headers() — that forces Content-Type:
+    // application/json, which stops fetch from setting the multipart
+    // boundary header a FormData body needs, and ai-service then sees no
+    // "file" field at all.
     const res = await fetch(`${this.baseUrl}/knowledge/upload?${params.toString()}`, {
       method: 'POST',
-      headers: this.headers(),
+      headers: this.internalToken ? { 'X-Internal-Token': this.internalToken } : undefined,
       body: form,
     });
     if (!res.ok) {
@@ -313,6 +378,25 @@ export class AiServiceClient {
     if (!res.ok) {
       throw new DomainException('KNOWLEDGE_DELETE_FAILED', 'Could not delete document.', HttpStatus.BAD_GATEWAY);
     }
+  }
+
+  async knowledgeCategories(): Promise<KnowledgeCategoriesResponse> {
+    const res = await fetch(`${this.baseUrl}/knowledge/categories`, { headers: this.headers() });
+    if (!res.ok) {
+      throw new DomainException('KNOWLEDGE_CATEGORIES_FAILED', 'Could not fetch knowledge categories.', HttpStatus.BAD_GATEWAY);
+    }
+    return (await res.json()) as KnowledgeCategoriesResponse;
+  }
+
+  async knowledgeChunks(documentId: string): Promise<DocumentChunksResponse> {
+    const res = await fetch(`${this.baseUrl}/knowledge/${documentId}/chunks`, { headers: this.headers() });
+    if (res.status === 404) {
+      throw new DomainException('KNOWLEDGE_DOCUMENT_NOT_FOUND', 'Document not found.', HttpStatus.NOT_FOUND);
+    }
+    if (!res.ok) {
+      throw new DomainException('KNOWLEDGE_CHUNKS_FAILED', 'Could not fetch document chunks.', HttpStatus.BAD_GATEWAY);
+    }
+    return (await res.json()) as DocumentChunksResponse;
   }
 
   /**

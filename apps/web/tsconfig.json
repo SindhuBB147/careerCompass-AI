@@ -13,9 +13,21 @@
     "module": "esnext",
     "esModuleInterop": true,
     "moduleResolution": "node",
+    "typeRoots": [
+      "./node_modules/@types"
+    ],
     "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "preserve",
+    "baseUrl": ".",
+    "paths": {
+      "react": [
+        "node_modules/@types/react"
+      ],
+      "react-dom": [
+        "node_modules/@types/react-dom"
+      ]
+    },
     "plugins": [
       {
         "name": "next"
@@ -26,7 +38,9 @@
     "next-env.d.ts",
     ".next/types/**/*.ts",
     "**/*.ts",
-    "**/*.tsx"
+    "**/*.tsx",
+    ".prediction-build-check/types/**/*.ts",
+    ".audit-next/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

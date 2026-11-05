@@ -3,6 +3,7 @@ import mongoose, { Connection, Model } from 'mongoose';
 import { WishlistAnalyticsService } from '../../src/modules/wishlist/services/wishlist-analytics.service';
 import { WishlistListItemRepository } from '../../src/modules/wishlist/repositories/wishlist-list-item.repository';
 import { ComparisonSnapshotRepository } from '../../src/modules/wishlist/repositories/comparison-snapshot.repository';
+import { SavedCollegeRepository } from '../../src/modules/wishlist/repositories/saved-college.repository';
 import { SavedCollege, SavedCollegeDocument, SavedCollegeSchema } from '../../src/modules/wishlist/models/saved-college.model';
 import { WishlistList, WishlistListDocument, WishlistListSchema } from '../../src/modules/wishlist/models/wishlist-list.model';
 import { WishlistListItem, WishlistListItemDocument, WishlistListItemSchema } from '../../src/modules/wishlist/models/wishlist-list-item.model';
@@ -40,14 +41,20 @@ describe('WishlistAnalyticsService', () => {
     ]);
     ids = colleges.map(c => c.id);
 
+    const userRepoStub = { searchByNameOrEmail: jest.fn().mockResolvedValue([]), findByIds: jest.fn().mockResolvedValue([]) } as any;
     service = new WishlistAnalyticsService(
-      savedModel, new WishlistListItemRepository(listItemModel), new ComparisonSnapshotRepository(snapshotModel), collegeRepo,
+      savedModel,
+      new WishlistListItemRepository(listItemModel),
+      new ComparisonSnapshotRepository(snapshotModel),
+      new SavedCollegeRepository(savedModel),
+      collegeRepo,
+      userRepoStub,
     );
   });
 
   afterAll(async () => {
-    await mongoose.disconnect();
-    await mongod.stop();
+    if (connection) await mongoose.disconnect();
+    if (mongod) await mongod.stop();
   });
 
   beforeEach(async () => {

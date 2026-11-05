@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { useAdminAuth } from '../../../contexts/AdminAuthContext';
 import { ApiError } from '../../../lib/api-client';
 import { adminStudentsApi, type AdminUserSummary } from '../../../lib/admin-api';
@@ -9,13 +10,14 @@ import { AdminTable, type AdminTableColumn } from '../../../components/admin/Adm
 
 const STATUS_TONE: Record<string, string> = { active: 'admin-status-success', suspended: 'admin-status-warning', deleted: 'admin-status-danger' };
 
-export default function StudentsAdminPage() {
+function StudentsAdminContent() {
   const { adminToken } = useAdminAuth();
+  const searchParams = useSearchParams();
   const [students, setStudents] = useState<AdminUserSummary[]>([]);
   const [totalResults, setTotalResults] = useState(0);
   const [page, setPage] = useState(1);
   const [isLoading, setIsLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
+  const [searchTerm, setSearchTerm] = useState(searchParams.get('q') ?? '');
   const [statusFilter, setStatusFilter] = useState('');
   const debouncedSearch = useDebouncedValue(searchTerm, 350);
 
@@ -96,5 +98,13 @@ export default function StudentsAdminPage() {
         )}
       />
     </div>
+  );
+}
+
+export default function StudentsAdminPage() {
+  return (
+    <Suspense fallback={<div className="admin-loading">Loading students…</div>}>
+      <StudentsAdminContent />
+    </Suspense>
   );
 }

@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { SavedCollege, SavedCollegeSchema } from './models/saved-college.model';
 import { WishlistList, WishlistListSchema } from './models/wishlist-list.model';
@@ -50,7 +50,7 @@ import { UsersModule } from '../users/users.module';
     ]),
     CollegesModule,
     ScholarshipsModule,
-    CutoffsModule,
+    forwardRef(() => CutoffsModule),
     UsersModule,
   ],
   controllers: [WishlistController, AdminWishlistController],

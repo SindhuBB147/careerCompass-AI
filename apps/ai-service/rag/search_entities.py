@@ -24,7 +24,7 @@ DISCIPLINE_KEYWORDS: Dict[str, List[str]] = {
     "Architecture": ["architecture", "b.arch"],
     "Agriculture": ["agriculture", "agricultural"],
     "Veterinary": ["veterinary"],
-    "Nursing": ["nursing"],
+    "Nursing": ["nursing", "bsc nursing", "b.sc nursing", "b.sc. nursing", "bachelor of nursing", "gnm", "anm", "post basic bsc nursing", "msc nursing", "nursing sciences"],
 }
 
 COLLEGE_TYPE_KEYWORDS: Dict[str, List[str]] = {
@@ -72,7 +72,7 @@ KNOWN_COLLEGE_ABBR: Dict[str, str] = {
     "pesu": "PES University",
 }
 
-_NON_COLLEGE_ACRONYMS = {"KCET", "COMEDK", "NEET", "JEE", "NIRF", "NAAC", "AI", "ML", "ROI", "EMI", "CSE", "ECE", "ISE"}
+_NON_COLLEGE_ACRONYMS = {"KCET", "COMEDK", "NEET", "JEE", "NIRF", "NAAC", "AI", "ML", "ROI", "EMI", "CSE", "ECE", "ISE", "INC", "KSNC", "KNC"}
 
 _BUDGET_RE = re.compile(
     r"(?:under|below|less than|within|up to|max(?:imum)?|budget(?:\s+of)?)\s*"

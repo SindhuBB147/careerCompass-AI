@@ -3,7 +3,10 @@ import { AdminCounsellorController } from '../../src/modules/counsellor/controll
 describe('AdminCounsellorController', () => {
   let svc: any;
   let aiServiceClient: any;
+  let auditModel: any;
   let controller: AdminCounsellorController;
+
+  const reqAs = (adminId: string) => ({ user: { sub: adminId }, ip: '127.0.0.1' } as any);
 
   beforeEach(() => {
     svc = { listFlaggedSessions: jest.fn(), getUsageSummary: jest.fn() };
@@ -11,6 +14,8 @@ describe('AdminCounsellorController', () => {
       uploadKnowledge: jest.fn(),
       reindex: jest.fn(),
       knowledgeStatus: jest.fn(),
+      knowledgeCategories: jest.fn(),
+      knowledgeChunks: jest.fn(),
       deleteKnowledgeDocument: jest.fn(),
       listPromptTemplates: jest.fn(),
       createPromptTemplate: jest.fn(),
@@ -20,7 +25,8 @@ describe('AdminCounsellorController', () => {
       getLlmProviderSettings: jest.fn(),
       setLlmProviderOverride: jest.fn(),
     };
-    controller = new AdminCounsellorController(svc, aiServiceClient);
+    auditModel = { create: jest.fn() };
+    controller = new AdminCounsellorController(svc, aiServiceClient, auditModel);
   });
 
   describe('prompt templates', () => {
@@ -103,6 +109,87 @@ describe('AdminCounsellorController', () => {
       svc.getUsageSummary.mockResolvedValue({ totalRequests: 5 });
       const result = await controller.usage();
       expect(result).toEqual({ success: true, data: { totalRequests: 5 } });
+    });
+  });
+
+  describe('knowledge categories and chunks', () => {
+    it('proxies the categories list', async () => {
+      aiServiceClient.knowledgeCategories.mockResolvedValue({ categories: [{ code: 'faq', label: 'FAQ' }] });
+      const result = await controller.knowledgeCategories();
+      expect(result).toEqual({ success: true, data: { categories: [{ code: 'faq', label: 'FAQ' }] } });
+    });
+
+    it('proxies a document\'s chunks', async () => {
+      aiServiceClient.knowledgeChunks.mockResolvedValue({ document_id: 'doc-1', chunks: [] });
+      const result = await controller.knowledgeChunks('doc-1');
+      expect(aiServiceClient.knowledgeChunks).toHaveBeenCalledWith('doc-1');
+      expect(result).toEqual({ success: true, data: { document_id: 'doc-1', chunks: [] } });
+    });
+  });
+
+  describe('knowledge mutations record an audit entry', () => {
+    it('records an audit entry on upload', async () => {
+      aiServiceClient.uploadKnowledge.mockResolvedValue({
+        document_id: 'doc-1', title: 'Brochure', status: 'indexed', chunk_count: 3, reused_existing: false,
+      });
+      const file = { mimetype: 'application/pdf', size: 1024, buffer: Buffer.from('x'), originalname: 'b.pdf' } as any;
+
+      await controller.uploadKnowledge(file, { docType: 'brochure' } as any, reqAs('admin-1'));
+
+      expect(auditModel.create).toHaveBeenCalledWith(expect.objectContaining({
+        adminId: 'admin-1', action: 'knowledge.upload', targetCollection: 'knowledge_documents', targetId: 'doc-1',
+      }));
+    });
+
+    it('records an audit entry on reindex', async () => {
+      aiServiceClient.reindex.mockResolvedValue({ reindexed_documents: 1, reindexed_chunks: 4 });
+
+      await controller.reindex({ documentId: 'doc-1' } as any, reqAs('admin-1'));
+
+      expect(auditModel.create).toHaveBeenCalledWith(expect.objectContaining({
+        adminId: 'admin-1', action: 'knowledge.reindex', targetId: 'doc-1',
+      }));
+    });
+
+    it('records an audit entry on delete', async () => {
+      aiServiceClient.deleteKnowledgeDocument.mockResolvedValue(undefined);
+
+      await controller.deleteKnowledge('doc-1', reqAs('admin-1'));
+
+      expect(auditModel.create).toHaveBeenCalledWith(expect.objectContaining({
+        adminId: 'admin-1', action: 'knowledge.delete', targetId: 'doc-1',
+      }));
+    });
+  });
+
+  describe('upload MIME allowlist', () => {
+    it('accepts a CSV upload', async () => {
+      aiServiceClient.uploadKnowledge.mockResolvedValue({
+        document_id: 'doc-2', title: 'Seats', status: 'indexed', chunk_count: 2, reused_existing: false,
+      });
+      const file = { mimetype: 'text/csv', size: 512, buffer: Buffer.from('x'), originalname: 'seats.csv' } as any;
+
+      const result = await controller.uploadKnowledge(file, {} as any, reqAs('admin-1'));
+
+      expect(result).toEqual({ success: true, data: expect.objectContaining({ document_id: 'doc-2' }) });
+    });
+
+    it('accepts a JSON upload', async () => {
+      aiServiceClient.uploadKnowledge.mockResolvedValue({
+        document_id: 'doc-3', title: 'Seats', status: 'indexed', chunk_count: 2, reused_existing: false,
+      });
+      const file = { mimetype: 'application/json', size: 512, buffer: Buffer.from('x'), originalname: 'seats.json' } as any;
+
+      const result = await controller.uploadKnowledge(file, {} as any, reqAs('admin-1'));
+
+      expect(result).toEqual({ success: true, data: expect.objectContaining({ document_id: 'doc-3' }) });
+    });
+
+    it('rejects an unsupported MIME type', async () => {
+      const file = { mimetype: 'application/x-msdownload', size: 512, buffer: Buffer.from('x'), originalname: 'evil.exe' } as any;
+
+      await expect(controller.uploadKnowledge(file, {} as any, reqAs('admin-1'))).rejects.toThrow();
+      expect(aiServiceClient.uploadKnowledge).not.toHaveBeenCalled();
     });
   });
 });

@@ -11,6 +11,7 @@ import { useSpeechRecognition } from '../../hooks/useSpeechRecognition';
 import { scholarshipsApi, type Scholarship, type ScholarshipRecommendation } from '../../lib/scholarships-api';
 import { searchApi, type SearchSuggestions } from '../../lib/search-api';
 import type { ExamCode } from '../../lib/colleges-api';
+import { ReportDownloadButton } from '../../components/ui/ReportDownloadButton';
 
 const PAGE_SIZE = 9;
 
@@ -138,8 +139,17 @@ function ScholarshipsPageInner() {
     <div className="scholarship-page">
       <section className="scholarship-hero colleges-hero">
         <div className="container-editorial scholarship-hero-inner colleges-hero-inner">
-          <span className="colleges-hero-eyebrow">Financial Assistance Matcher</span>
-          <h1 className="text-section-title font-serif colleges-hero-title">Scholarship Discovery</h1>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
+            <div>
+              <span className="colleges-hero-eyebrow">Financial Assistance Matcher</span>
+              <h1 className="text-section-title font-serif colleges-hero-title" style={{ margin: 0 }}>Scholarship Discovery</h1>
+            </div>
+            <ReportDownloadButton
+              reportType="scholarship_eligibility"
+              tooltip="Download Scholarship Report"
+              size="md"
+            />
+          </div>
           <p className="text-body colleges-hero-subtitle">
             Verified government, AICTE, institutional, and private scholarships — matched to your exam, category, income, and reservation profile.
           </p>

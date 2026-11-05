@@ -1,4 +1,6 @@
 'use client';
+
+import { Sparkles, User } from 'lucide-react';
 import { renderMarkdown } from '../../../lib/markdown';
 import type { ChatMessage } from '../../../hooks/useAiCounsellorChat';
 import { CitationCard } from './CitationCard';
@@ -10,7 +12,7 @@ import { CollegeResultCard } from './CollegeResultCard';
 import { ScholarshipResultCard } from './ScholarshipResultCard';
 import { StructuredCitationCard } from './StructuredCitationCard';
 
-const STRUCTURED_CARD_TYPES = ['prediction', 'financial', 'roadmap', 'cutoff'];
+const STRUCTURED_CARD_TYPES = ['prediction', 'financial', 'roadmap', 'cutoff', 'document', 'exam'];
 
 interface Props {
   message: ChatMessage;
@@ -29,34 +31,81 @@ export function MessageBubble({ message, index, sessionId, onPickSuggestion, onF
   const structuredCitations = isUser ? [] : message.sourcesCited.filter(c => STRUCTURED_CARD_TYPES.includes(c.sourceType)).slice(0, 2);
 
   return (
-    <div style={{ display: 'flex', justifyContent: isUser ? 'flex-end' : 'flex-start' }}>
-      <div className="chat-message-bubble" data-role={isUser ? 'user' : 'assistant'} style={{ maxWidth: '78%' }}>
+    <div
+      style={{
+        display: 'flex',
+        gap: '12px',
+        justifyContent: isUser ? 'flex-end' : 'flex-start',
+        alignItems: 'flex-start',
+        width: '100%',
+      }}
+    >
+      {!isUser && (
+        <div
+          className="chat-avatar-mark"
+          style={{
+            width: '34px',
+            height: '34px',
+            borderRadius: '10px',
+            flexShrink: 0,
+            backgroundColor: 'var(--accent-blue)',
+            color: '#FFFFFF',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginTop: '2px',
+          }}
+          aria-hidden="true"
+        >
+          <Sparkles size={16} style={{ flexShrink: 0 }} />
+        </div>
+      )}
+
+      <div
+        className={isUser ? 'chat-message-user' : 'card-editorial chat-message-assistant'}
+        data-role={isUser ? 'user' : 'assistant'}
+        style={{
+          maxWidth: isUser ? '75%' : '85%',
+          padding: isUser ? '14px 18px' : '20px 24px',
+          borderRadius: isUser ? '18px 18px 4px 18px' : '18px',
+          backgroundColor: isUser ? '#2563EB' : '#252A32',
+          color: '#FFFFFF',
+          border: isUser ? '1px solid #2563EB' : '1px solid #414956',
+          boxShadow: isUser ? '0 2px 8px rgba(0,0,0,0.06)' : '0 2px 12px rgba(0,0,0,0.03)',
+        }}
+      >
         {!isUser && message.confidenceLevel && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
             <span className="chat-confidence-badge" data-level={message.confidenceLevel}>
               {message.confidenceLevel} confidence
             </span>
-            {message.intent && <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>· {message.intent.replace('_', ' ')}</span>}
+            {message.intent && (
+              <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'capitalize' }}>
+                · {message.intent.replace('_', ' ')}
+              </span>
+            )}
           </div>
         )}
 
         {message.streaming && !message.content ? (
           <TypingIndicator />
         ) : (
-          <div style={{ fontSize: '16px', lineHeight: 1.6 }} className="chat-markdown">
+          <div
+            className="chat-markdown"
+            style={{
+              fontSize: '15px',
+              lineHeight: 1.6,
+              color: '#FFFFFF',
+            }}
+          >
             {renderMarkdown(message.content)}
           </div>
         )}
 
         {message.streaming && message.content && (
-          <div style={{ marginTop: '10px' }}><TypingIndicator statusIndex={3} /></div>
-        )}
-
-        {!isUser && !message.streaming && message.reasoning && (
-          <details style={{ marginTop: '12px', fontSize: '13px', color: 'var(--text-muted)' }}>
-            <summary style={{ cursor: 'pointer', fontWeight: 600 }}>Reasoning</summary>
-            <div style={{ marginTop: '6px' }}>{message.reasoning}</div>
-          </details>
+          <div style={{ marginTop: '10px' }}>
+            <TypingIndicator statusIndex={3} />
+          </div>
         )}
 
         {!isUser && !message.streaming && collegeCitations.map(c => <CollegeResultCard key={c.sourceId} collegeId={c.sourceId} />)}
@@ -70,6 +119,15 @@ export function MessageBubble({ message, index, sessionId, onPickSuggestion, onF
         )}
         {!isUser && !message.streaming && <QuickActions actions={message.actionButtons} />}
 
+        {message.timestamp && !message.streaming && (
+          <time
+            dateTime={message.timestamp}
+            style={{ display: 'block', marginTop: '10px', fontSize: '11px', color: isUser ? '#FFFFFF' : '#D1D5DB', textAlign: isUser ? 'right' : 'left' }}
+          >
+            {new Date(message.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+          </time>
+        )}
+
         {!isUser && !message.streaming && (
           <MessageActions
             message={message}
@@ -80,6 +138,27 @@ export function MessageBubble({ message, index, sessionId, onPickSuggestion, onF
           />
         )}
       </div>
+
+      {isUser && (
+        <div
+          style={{
+            width: '34px',
+            height: '34px',
+            borderRadius: '10px',
+            flexShrink: 0,
+            backgroundColor: 'var(--bg-surface)',
+            border: '1px solid var(--border-color)',
+            color: 'var(--text-primary)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            marginTop: '2px',
+          }}
+          aria-hidden="true"
+        >
+          <User size={16} style={{ flexShrink: 0 }} />
+        </div>
+      )}
     </div>
   );
 }

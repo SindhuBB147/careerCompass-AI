@@ -23,12 +23,12 @@ export type SecurityEventAction = typeof SECURITY_EVENT_ACTIONS[number];
 @Schema({ timestamps: true })
 export class SecurityEvent {
   @Prop({ required: true, index: true }) actorId: string;
-  @Prop({ required: true, enum: ['student', 'admin', 'system'] }) actorType: SecurityActorType | 'system';
+  @Prop({ type: String, required: true, enum: ['student', 'admin', 'system'] }) actorType: SecurityActorType | 'system';
   @Prop() actorEmail?: string;
-  @Prop({ required: true, index: true }) action: SecurityEventAction;
+  @Prop({ type: String, required: true, index: true }) action: SecurityEventAction;
   @Prop() resourceType?: string;
   @Prop() resourceId?: string;
-  @Prop({ required: true, enum: ['success', 'failure'], default: 'success' }) result: 'success' | 'failure';
+  @Prop({ type: String, required: true, enum: ['success', 'failure'], default: 'success' }) result: 'success' | 'failure';
   @Prop() ip?: string;
   @Prop() userAgent?: string;
   @Prop({ type: Object, default: null }) metadata: Record<string, unknown> | null;

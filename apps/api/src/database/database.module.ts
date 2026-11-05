@@ -13,22 +13,21 @@ import { MongooseModule } from '@nestjs/mongoose';
     MongooseModule.forRootAsync({
       inject: [ConfigService],
       useFactory: async (config: ConfigService) => {
-        let uri = config.get<string>('MONGO_URI');
-        if (!uri) {
-          try {
-            const { MongoMemoryServer } = await import('mongodb-memory-server');
-            const mongod = await MongoMemoryServer.create({ instance: { dbName: 'career-compass-dev' } });
-            uri = mongod.getUri();
-            console.log('Started in-memory MongoDB at', uri);
-          } catch {
-            uri = 'mongodb://localhost:27017/career-compass-dev';
-          }
+        const uri = config.get<string>('MONGO_URI') ?? 'mongodb://127.0.0.1:27017/career-compass-dev';
+        let safeTarget = 'configured MongoDB URI';
+        try {
+          const parsed = new URL(uri);
+          safeTarget = `${parsed.hostname}:${parsed.port || '27017'}/${parsed.pathname.replace(/^\//, '')}`;
+        } catch {
+          throw new Error('MONGO_URI is invalid; refusing to start without a valid persistent MongoDB URI.');
         }
+
         return {
           uri,
+          serverSelectionTimeoutMS: 5000,
           connectionFactory: (connection: { on: Function }) => {
-            connection.on('connected', () => console.log('MongoDB connected'));
-            connection.on('error', (err: Error) => console.error('MongoDB error:', err.message));
+            connection.on('connected', () => console.log(`Persistent MongoDB connected (${safeTarget})`));
+            connection.on('error', (err: Error) => console.error(`Persistent MongoDB connection error (${safeTarget}):`, err.message));
             return connection;
           },
         };

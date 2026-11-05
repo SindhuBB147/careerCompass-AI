@@ -45,6 +45,11 @@ describe('AiServiceClient', () => {
     expect(result).toEqual({ answer: 'hello', intent: 'general' });
   });
 
+  it('allows the AI provider timeout to reach fallback before Nest aborts streaming', () => {
+    const client = new AiServiceClient(configMock(baseValues) as any);
+    expect(Reflect.get(client, 'timeoutMs')).toBeGreaterThanOrEqual(75000);
+  });
+
   it('throws a DomainException with SERVICE_UNAVAILABLE when ai-service errors', async () => {
     global.fetch = jest.fn().mockResolvedValue({ ok: false, status: 500, text: async () => 'boom' }) as any;
 
@@ -63,14 +68,14 @@ describe('AiServiceClient', () => {
     ).rejects.toThrow(DomainException);
   });
 
-  it('falls back to localhost:8000 when AI_SERVICE_URL is not configured', async () => {
+  it('falls back to IPv4 loopback port 8000 when AI_SERVICE_URL is not configured', async () => {
     const mockFetch = jest.fn().mockResolvedValue({ ok: true, json: async () => ({}) });
     global.fetch = mockFetch as any;
 
     const client = new AiServiceClient(configMock({}) as any);
     await client.query({ query: 'hi', student_context: {}, structured_context: [], conversation_history: [] });
 
-    expect(mockFetch).toHaveBeenCalledWith('http://localhost:8000/rag/query', expect.anything());
+    expect(mockFetch).toHaveBeenCalledWith('http://127.0.0.1:8000/rag/query', expect.anything());
   });
 
   it('knowledgeStatus() calls the correct endpoint and surfaces failures as DomainException', async () => {

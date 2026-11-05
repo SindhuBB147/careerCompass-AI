@@ -16,7 +16,7 @@ export class RecentlyViewedRepository {
   async record(userId: string, collegeId: string): Promise<void> {
     await this.model.findOneAndUpdate(
       { userId, collegeId },
-      { $set: { viewedAt: new Date() } },
+      { $set: { viewedAt: new Date() }, $setOnInsert: { userId, collegeId } },
       { upsert: true },
     ).exec();
     await this.trim(userId);

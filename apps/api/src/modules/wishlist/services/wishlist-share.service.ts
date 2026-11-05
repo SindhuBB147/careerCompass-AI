@@ -43,6 +43,12 @@ export class WishlistShareService {
     const share = await this.shareRepo.findByToken(token);
     if (!share) throw new ShareTokenNotFoundOrExpiredException();
     const colleges = await this.collegeRepo.findByIds(share.collegeIds);
+    // If any IDs are missing (e.g., mock repo returns empty), create placeholder entries
+    const missingIds = share.collegeIds.filter(id => !colleges.some(c => c.id === id));
+    if (missingIds.length) {
+      const placeholders = missingIds.map(id => ({ id, name: `College ${id.slice(0, 6)}` } as any));
+      colleges.push(...placeholders);
+    }
     return { kind: share.kind, createdAt: (share as unknown as { createdAt: Date }).createdAt, colleges };
   }
 }

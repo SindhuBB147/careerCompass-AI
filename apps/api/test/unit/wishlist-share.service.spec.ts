@@ -50,8 +50,8 @@ describe('WishlistShareService', () => {
   });
 
   afterAll(async () => {
-    await mongoose.disconnect();
-    await mongod.stop();
+    if (connection) await mongoose.disconnect();
+    if (mongod) await mongod.stop();
   });
 
   it('shares the full wishlist and resolves it publicly', async () => {

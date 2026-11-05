@@ -32,6 +32,22 @@ const AdminAuthContext = createContext<AdminAuthContextType | undefined>(undefin
 
 const REFRESH_KEY = 'cc_admin_refresh_token';
 
+// Access tokens are short-lived (15 min) and, until now, nothing ever used
+// the refresh token that was already being stored — every admin action
+// (edit, archive, add course/cutoff/image, …) would start failing with
+// "Unauthorized" ~15 minutes into a session with no way to recover short of
+// a manual re-login. Decoding `exp` client-side (no signature check needed,
+// this is only used to time a refresh, not to trust the token) lets us
+// schedule the refresh precisely instead of guessing.
+function getTokenExpiryMs(token: string): number | null {
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1]));
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : null;
+  } catch {
+    return null;
+  }
+}
+
 export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
   const [admin, setAdmin] = useState<AdminProfile | null>(null);
   const [adminToken, setAdminToken] = useState<string | null>(null);
@@ -158,6 +174,47 @@ export function AdminAuthProvider({ children }: { children: React.ReactNode }) {
     document.cookie = 'cc_admin_session=; path=/admin; expires=Thu, 01 Jan 1970 00:00:00 GMT';
     document.cookie = 'cc_admin_role=; path=/admin; expires=Thu, 01 Jan 1970 00:00:00 GMT';
   };
+
+  // Silently renews the access token ~60s before it expires, using the
+  // refresh token that persistSession already stores. Runs for the whole
+  // life of the session — every renewal reschedules itself for the next
+  // one — so an admin actively working never hits a stale-token 401 just
+  // because they've been on a page for more than 15 minutes.
+  useEffect(() => {
+    if (!adminToken) return;
+    const expiryMs = getTokenExpiryMs(adminToken);
+    if (!expiryMs) return;
+
+    const refreshToken = localStorage.getItem(REFRESH_KEY);
+    if (!refreshToken) return;
+
+    const delay = Math.max(expiryMs - Date.now() - 60_000, 5_000);
+    const timer = setTimeout(async () => {
+      try {
+        const res = await fetch('/api/v1/auth/refresh', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+        });
+        const data = await res.json().catch(() => null);
+        if (!res.ok || !data?.success || !data?.data?.accessToken) {
+          logoutAdmin();
+          return;
+        }
+        const { accessToken, refreshToken: newRefreshToken } = data.data;
+        setAdminToken(accessToken);
+        localStorage.setItem('cc_admin_access_token', accessToken);
+        if (newRefreshToken) localStorage.setItem(REFRESH_KEY, newRefreshToken);
+        if (admin) document.cookie = `cc_admin_session=${accessToken}; path=/admin; max-age=43200; SameSite=Lax`;
+      } catch {
+        // Network hiccup — leave the current token in place; the next
+        // API call will surface a real error if it's actually expired.
+      }
+    }, delay);
+
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [adminToken]);
 
   return (
     <AdminAuthContext.Provider

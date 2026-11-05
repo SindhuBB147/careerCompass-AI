@@ -58,7 +58,7 @@ export function Step5Preferences({ data, onChange }: { data: Step5Data; onChange
       <div className="wizard-grid-2">
         <label className="auth-checkbox-row">
           <input type="checkbox" checked={data.hostelRequired} onChange={e => onChange({ hostelRequired: e.target.checked })} />
-          I'll need hostel accommodation
+          I&apos;ll need hostel accommodation
         </label>
         <label className="auth-checkbox-row">
           <input type="checkbox" checked={data.loanRequired} onChange={e => onChange({ loanRequired: e.target.checked })} />
@@ -67,7 +67,7 @@ export function Step5Preferences({ data, onChange }: { data: Step5Data; onChange
       </div>
 
       <div className="wizard-field">
-        <label className="wizard-label">After Graduation, I'm Most Interested In</label>
+        <label className="wizard-label">After Graduation, I&apos;m Most Interested In</label>
         <div className="wizard-chip-group">
           {[
             { v: 'higher_studies', l: 'Higher Studies' },

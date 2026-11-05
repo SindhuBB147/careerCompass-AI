@@ -61,10 +61,10 @@ describe('Student Reports generate -> download flow (integration)', () => {
   });
 
   afterAll(async () => {
-    await pdfRenderer.closeBrowser();
-    await mongoose.disconnect();
-    await mongod.stop();
-    await fs.rm(tmpDir, { recursive: true, force: true });
+    if (pdfRenderer) await pdfRenderer.closeBrowser();
+    if (connection) await mongoose.disconnect();
+    if (mongod) await mongod.stop();
+    if (tmpDir) await fs.rm(tmpDir, { recursive: true, force: true });
   });
 
   it.each(['pdf', 'xlsx', 'csv', 'html'] as const)('generates and reads back a real %s file with the right content type signature', async format => {

@@ -132,7 +132,18 @@ export function courseMatchesSelection(
   selectedLabels: string[],
   optionSet: CourseAliasEntry[],
 ): boolean {
-  const chosen = optionSet.filter(o => selectedLabels.some(s => s.toLowerCase() === o.label.toLowerCase()));
+  // Support matching by full label, keywords, or short code fragments within the label (e.g., "CSE" matches "Computer Science & Engineering (CSE)")
+  const chosen = optionSet.filter(o =>
+    selectedLabels.some(s => {
+      const sel = s.trim().toLowerCase();
+      // Direct label match
+      if (sel === o.label.toLowerCase()) return true;
+      // Short code inside label
+      if (o.label.toLowerCase().includes(sel)) return true;
+      // Keyword match (allow short codes)
+      return o.keywords.some(k => k.toLowerCase() === sel);
+    })
+  );
   if (chosen.length === 0) return false;
 
   const nameLower = course.name.toLowerCase();
@@ -153,14 +164,16 @@ export function courseMatchesDiscipline(course: MatchableCourse, disciplineValue
 
 export const KCET_CATEGORIES = ['GM', 'SC', 'ST', 'Cat-1', '2A', '2B', '3A', '3B'];
 export const NEET_CATEGORIES = ['GM', 'SC', 'ST', 'Cat-1', '2A', '2B', '3A', '3B', 'EWS'];
-// COMEDK is a private-consortium merit exam with no government reservation
-// categories — cutoff lists are effectively a single open-merit list.
+// COMEDK's source calls these seat types. Verified data currently includes GM
+// and KKR records across 2024 Round 2 Phase 1 and Round 3.
+export const COMEDK_SEAT_TYPES = ['GM', 'KKR'];
 export const COMEDK_MERIT_CATEGORY = 'GM';
 
 export function allowedCategoriesForExam(examCode: SupportedExam): string[] | null {
   if (examCode === 'KCET') return KCET_CATEGORIES;
+  if (examCode === 'COMEDK') return COMEDK_SEAT_TYPES;
   if (examCode === 'NEET') return NEET_CATEGORIES;
-  return null; // COMEDK — no category field
+  return null;
 }
 
 // ── Horizontal (additional) reservation options ─────────────────────────────

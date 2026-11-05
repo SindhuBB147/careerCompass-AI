@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, OnModuleInit } from '@nestjs/common';
 import { AdminUserDocument } from '../models/admin-user.model';
 import { AdminUserRepository } from '../repositories/admin-user.repository';
 import { UserRepository } from '../../users/repositories/user.repository';
@@ -52,7 +52,7 @@ export interface PublicStudent {
 }
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
   constructor(
     private readonly adminUserRepo: AdminUserRepository,
     private readonly userRepo: UserRepository,
@@ -66,6 +66,44 @@ export class AuthService {
     private readonly events: EventEmitter2,
     private readonly googleOAuthService: GoogleOAuthService,
   ) {}
+
+  async onModuleInit() {
+    await this.seedInitialAdminIfMissing();
+  }
+
+  private async seedInitialAdminIfMissing() {
+    try {
+      const adminEmail = this.config.get<string>('SEED_ADMIN_EMAIL');
+      const adminPassword = this.config.get<string>('SEED_ADMIN_PASSWORD');
+      if (!adminEmail || !adminPassword) return;
+
+      const existing = await this.adminUserRepo.findByEmail(adminEmail);
+      if (!existing) {
+        const hash = await this.passwordService.hash(adminPassword);
+        await this.adminUserRepo.create({
+          fullName: 'Iranna Tiralapur',
+          email: adminEmail,
+          passwordHash: hash,
+          role: 'super_admin',
+          isActive: true,
+        });
+      } else {
+        const matches = await this.passwordService.compare(adminPassword, existing.passwordHash);
+        if (!matches) {
+          const hash = await this.passwordService.hash(adminPassword);
+          await this.adminUserRepo.setPasswordHash(existing.id, hash);
+        }
+        if (!existing.isActive) {
+          await this.adminUserRepo.setActive(existing.id, true);
+        }
+        if (existing.lockedUntil && existing.lockedUntil > new Date()) {
+          await this.adminUserRepo.setLockedUntil(existing.id, null);
+        }
+      }
+    } catch {
+      // Gracefully ignore during disconnected tests or offline runs
+    }
+  }
 
   // ═══════════════════════════════════════════════════════════════════════
   // Admin auth (unchanged behavior — /auth/login, /auth/refresh, /auth/logout)

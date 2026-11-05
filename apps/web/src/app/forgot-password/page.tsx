@@ -30,7 +30,7 @@ export default function ForgotPasswordPage() {
           <span className="auth-eyebrow">Account Recovery</span>
           <h1 className="text-section-title font-serif auth-title">Forgot Password</h1>
           <p className="auth-subtitle">
-            Enter the email on your account and we'll send a one-time code to reset your password.
+            Enter the email on your account and we&apos;ll send a one-time code to reset your password.
           </p>
         </div>
 

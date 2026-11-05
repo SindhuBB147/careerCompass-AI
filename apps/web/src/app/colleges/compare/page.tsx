@@ -4,6 +4,7 @@ import React, { Suspense, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { collegesApi, type College } from '../../../lib/colleges-api';
+import { ReportDownloadButton } from '../../../components/ui/ReportDownloadButton';
 
 function formatLakh(amount: number): string {
   return `₹${(amount / 100000).toFixed(2)} L`;
@@ -70,7 +71,7 @@ function CompareCollegesContent() {
       { label: 'College Type', render: (c: College) => c.collegeType },
       { label: 'NIRF Rank', render: (c: College) => (c.accreditation?.nirfRank ? `#${c.accreditation.nirfRank}` : 'Unranked') },
       { label: 'NAAC Grade', render: (c: College) => c.accreditation?.naac || '—' },
-      { label: 'Established', render: (c: College) => c.establishedYear },
+      { label: 'Established', render: (c: College) => c.establishedYear ?? 'Not publicly disclosed' },
       { label: 'Annual Fee', render: (c: College) => formatLakh(c.feeBreakdown?.totalAnnualFee ?? 0) },
       { label: 'Highest Package', render: (c: College) => (c.placementSummary?.length ? `₹${c.placementSummary[c.placementSummary.length - 1].highestPackage} LPA` : 'N/A') },
       { label: 'Average Package', render: (c: College) => (c.placementSummary?.length ? `₹${c.placementSummary[c.placementSummary.length - 1].averagePackage} LPA` : 'N/A') },
@@ -78,7 +79,7 @@ function CompareCollegesContent() {
       { label: 'ROI (Avg Package ÷ Fee)', render: (c: College) => roiMultiple(c) ?? 'N/A' },
       { label: 'Best Cutoff Rank', render: (c: College) => (bestCutoff(c) ? `#${bestCutoff(c)}` : 'N/A') },
       { label: 'Hostel', render: (c: College) => (c.hostelInfo?.boysHostel || c.hostelInfo?.girlsHostel ? 'Available' : 'Not Available') },
-      { label: 'Campus Size', render: (c: College) => `${c.campusSizeAcres} Acres` },
+      { label: 'Campus Size', render: (c: College) => (c.campusSizeAcres != null ? `${c.campusSizeAcres} Acres` : 'Not publicly disclosed') },
       { label: 'Hostel Amenities', render: (c: College) => c.hostelInfo?.amenities?.length ?? 0 },
       { label: 'Courses Offered', render: (c: College) => c.courses?.map((crc) => crc.name).join(', ') || '—' },
     ],
@@ -87,9 +88,17 @@ function CompareCollegesContent() {
 
   return (
     <div className="section-padding container-editorial colleges-compare-page">
-      <div className="colleges-compare-header">
-        <h1 className="text-section-title font-serif">Compare Colleges</h1>
-        <p className="text-body">Side-by-side comparison across NIRF, fees, placements, hostel, and course offerings.</p>
+      <div className="colleges-compare-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
+        <div>
+          <h1 className="text-section-title font-serif">Compare Colleges</h1>
+          <p className="text-body">Side-by-side comparison across NIRF, fees, placements, hostel, and course offerings.</p>
+        </div>
+        <ReportDownloadButton
+          reportType="college_comparison"
+          params={ids.length >= 2 ? { collegeIds: ids } : undefined}
+          tooltip="Download Report"
+          size="md"
+        />
       </div>
 
       {ids.length < 2 ? (

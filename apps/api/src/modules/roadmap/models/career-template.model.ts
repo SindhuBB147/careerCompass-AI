@@ -34,7 +34,7 @@ class PhaseTemplateSchema {
 export class CareerTemplate {
   @Prop({ required: true, unique: true }) careerId: string;
   @Prop({ required: true }) name: string;
-  @Prop({ enum: CAREER_CATEGORIES, required: true }) category: CareerCategory;
+  @Prop({ type: String, enum: CAREER_CATEGORIES, required: true }) category: CareerCategory;
   @Prop({ required: true }) description: string;
   @Prop({ type: [String], default: [] }) tags: string[];
   @Prop({ type: [PhaseTemplateSchema], default: [] }) phases: PhaseTemplateSchema[];

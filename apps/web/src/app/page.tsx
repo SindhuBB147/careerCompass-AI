@@ -72,7 +72,7 @@ export default function Home() {
               </h2>
 
               <p className="text-body">
-                Navigating KCET and COMEDK option entries shouldn't involve guesswork. We synthesize verified multi-year closing ranks with real-time placement reports, empowering aspirants with data-driven clarity.
+                Navigating KCET and COMEDK option entries shouldn&apos;t involve guesswork. We synthesize verified multi-year closing ranks with real-time placement reports, empowering aspirants with data-driven clarity.
               </p>
 
               <p className="text-body">

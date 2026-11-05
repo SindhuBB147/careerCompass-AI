@@ -38,7 +38,7 @@ export class Prediction {
   @Prop({ required: true }) examCode: string;
   // Optional: ROI-only cache documents (examCode: 'ROI', see PredictionService.getRoi)
   // populate roiEstimate but not these admission-probability fields.
-  @Prop({ enum: ['Safe', 'Moderate', 'Ambitious', 'Reach'] }) probabilityBand?: ProbabilityBand;
+  @Prop({ type: String, enum: ['Safe', 'Moderate', 'Ambitious', 'Reach'] }) probabilityBand?: ProbabilityBand;
   @Prop({ min: 0, max: 100 }) probabilityPercent?: number;
   @Prop({ type: Rationale }) rationale?: Rationale;
   @Prop({ type: RoiEstimate }) roiEstimate?: RoiEstimate;

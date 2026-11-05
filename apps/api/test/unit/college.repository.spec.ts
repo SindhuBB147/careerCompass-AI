@@ -22,15 +22,15 @@ describe('CollegeRepository', () => {
   });
 
   afterAll(async () => {
-    await mongoose.disconnect();
-    await mongod.stop();
+    if (connection) await mongoose.disconnect();
+    if (mongod) await mongod.stop();
   });
 
   beforeEach(async () => {
     await collegeModel.deleteMany({});
     await collegeModel.create([
       {
-        name: 'RV College of Engineering', slug: 'rvce', state: 'Karnataka', city: 'Bengaluru',
+        name: 'RV College of Engineering', slug: 'rvce', aliasNames: ['RV Engineering College'], state: 'Karnataka', city: 'Bengaluru',
         district: 'Bengaluru Urban', collegeType: 'Autonomous', aicteApproved: true,
         accreditation: { naac: 'A++', nbaCourses: ['CSE'], nirfRank: 89 },
         feeBreakdown: { totalAnnualFee: 410000 },
@@ -61,6 +61,39 @@ describe('CollegeRepository', () => {
       const { results, totalResults } = await repo.search({ examCode: 'NEET', page: 1, limit: 20 });
       expect(totalResults).toBe(2);
       expect(results.map(r => r.slug).sort()).toEqual(['bmcri', 'rr-nursing']);
+    });
+
+    it('matches partial names, cities, districts, aliases and course names case-insensitively', async () => {
+      const nameMatches = await repo.search({ q: 'rv college', page: 1, limit: 20 });
+      const cityMatches = await repo.search({ q: 'BENGALURU', page: 1, limit: 20 });
+      const districtMatches = await repo.search({ q: 'urban', page: 1, limit: 20 });
+      const aliasMatches = await repo.search({ q: 'rv engineering', page: 1, limit: 20 });
+      const courseMatches = await repo.search({ q: 'computer science', page: 1, limit: 20 });
+
+      expect(nameMatches.results.map(c => c.slug)).toEqual(['rvce']);
+      expect(cityMatches.totalResults).toBe(3);
+      expect(districtMatches.totalResults).toBe(3);
+      expect(aliasMatches.results.map(c => c.slug)).toEqual(['rvce']);
+      expect(courseMatches.results.map(c => c.slug)).toEqual(['rvce']);
+    });
+
+    it('uses city when a college has no district and treats location filters as partial text', async () => {
+      await collegeModel.create({
+        name: 'City Only College', slug: 'city-only', state: 'Karnataka', city: 'Bengaluru',
+        collegeType: 'Private', courses: [],
+      });
+
+      const cityResults = await repo.search({ city: 'BENG', page: 1, limit: 20 });
+      const districtResults = await repo.search({ district: 'Bengaluru', page: 1, limit: 20 });
+      expect(cityResults.totalResults).toBe(4);
+      expect(districtResults.results.map(c => c.slug)).toContain('city-only');
+    });
+
+    it('trims whitespace and escapes user-provided regular-expression characters', async () => {
+      const whitespace = await repo.search({ q: '   ', page: 1, limit: 20 });
+      const literal = await repo.search({ q: '[', page: 1, limit: 20 });
+      expect(whitespace.totalResults).toBe(3);
+      expect(literal.totalResults).toBe(0);
     });
 
     it('filters by discipline', async () => {

@@ -25,15 +25,53 @@ export function downloadCsv(filename: string, rows: Array<Record<string, unknown
   URL.revokeObjectURL(url);
 }
 
-/** Parses a simple CSV (no embedded newlines in quoted fields) into row objects keyed by header. */
+/** Tokenizes CSV text into rows of raw cell strings, honoring quoted fields (RFC-4180-ish):
+ * embedded commas, embedded newlines, and "" escaped quotes all parse correctly. */
+function tokenizeCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let field = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { field += '"'; i++; } else { inQuotes = false; }
+      } else {
+        field += ch;
+      }
+    } else if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === ',') {
+      row.push(field);
+      field = '';
+    } else if (ch === '\n' || ch === '\r') {
+      if (ch === '\r' && text[i + 1] === '\n') i++;
+      row.push(field);
+      field = '';
+      rows.push(row);
+      row = [];
+    } else {
+      field += ch;
+    }
+  }
+  if (field.length > 0 || row.length > 0) {
+    row.push(field);
+    rows.push(row);
+  }
+  return rows.filter(r => !(r.length === 1 && r[0].trim() === ''));
+}
+
+/** Parses CSV text (handles a leading BOM and quoted fields with embedded commas/newlines) into row objects keyed by header. */
 export function parseCsv(text: string): Record<string, string>[] {
-  const lines = text.split(/\r?\n/).filter(l => l.trim().length > 0);
-  if (lines.length < 2) return [];
-  const headers = lines[0].split(',').map(h => h.trim());
-  return lines.slice(1).map(line => {
-    const cells = line.split(',').map(c => c.trim());
+  const clean = text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
+  const records = tokenizeCsv(clean);
+  if (records.length < 2) return [];
+  const headers = records[0].map(h => h.trim());
+  return records.slice(1).map(cells => {
     const row: Record<string, string> = {};
-    headers.forEach((h, idx) => { row[h] = cells[idx] ?? ''; });
+    headers.forEach((h, idx) => { row[h] = (cells[idx] ?? '').trim(); });
     return row;
   });
 }

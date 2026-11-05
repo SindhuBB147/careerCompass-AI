@@ -38,10 +38,10 @@ describe('prediction-math.util', () => {
       }
     });
 
-    it('stays within [1, 99]', () => {
+    it('stays within [0, 99] without an arbitrary probability floor', () => {
       for (const ratio of [0, 0.01, 0.55, 1.0, 1.25, 5, 100]) {
         const p = probabilityPercentFromRatio(ratio);
-        expect(p).toBeGreaterThanOrEqual(1);
+        expect(p).toBeGreaterThanOrEqual(0);
         expect(p).toBeLessThanOrEqual(99);
       }
     });

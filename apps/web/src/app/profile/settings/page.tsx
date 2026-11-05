@@ -177,7 +177,7 @@ function PasswordSection({ accessToken, hasPassword, onChanged }: { accessToken:
   if (!hasPassword) {
     return (
       <SectionShell title="Password">
-        <p className="profile-empty-inline">You signed up with a social account and haven't set a password yet.</p>
+        <p className="profile-empty-inline">You signed up with a social account and haven&apos;t set a password yet.</p>
         <Link href="/forgot-password" className="btn-editorial-secondary" style={{ alignSelf: 'flex-start', textDecoration: 'none' }}>Set a Password</Link>
       </SectionShell>
     );
@@ -202,7 +202,7 @@ function PasswordSection({ accessToken, hasPassword, onChanged }: { accessToken:
   return (
     <SectionShell title="Password">
       {error && <div className="auth-banner" data-tone="error">{error}</div>}
-      {success && <div className="auth-banner" data-tone="success">Password changed. You'll be signed out of all devices for security.</div>}
+      {success && <div className="auth-banner" data-tone="success">Password changed. You&apos;ll be signed out of all devices for security.</div>}
       {!success && (
         <form className="auth-form" onSubmit={handleSubmit}>
           <div className="auth-field">
@@ -389,7 +389,7 @@ function NotificationPreferencesSection({ accessToken }: { accessToken: string |
           <span>
             {CHANNEL_LABELS[key]}
             {key === 'browser' && browserPermission === 'denied' && (
-              <span style={{ display: 'block', fontSize: '12px', color: '#B23A3A' }}>Browser notifications are blocked — enable them in your browser's site settings.</span>
+              <span style={{ display: 'block', fontSize: '12px', color: '#B23A3A' }}>Browser notifications are blocked — enable them in your browser&apos;s site settings.</span>
             )}
           </span>
           <input type="checkbox" checked={!!pref.channels[key]} disabled={saving || key === 'push'} onChange={() => toggleChannel(key)} />

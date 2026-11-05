@@ -11,3 +11,90 @@ __pycache__/
 .venv/
 storage/
 .pytest_cache/
+
+# Local environments and secrets
+.env
+.env.*
+!.env.example
+**/.venv/
+**/.venv-*/
+**/node_modules/
+
+# Build outputs and caches
+**/.next/
+**/dist/
+**/build/
+**/coverage/
+**/*.tsbuildinfo
+**/.pytest_cache/
+**/__pycache__/
+**/*.pyc
+
+# Temporary test artifacts
+**/.jest-cache/
+**/.*-jest-cache/
+**/.*-jest-tmp/
+**/.*-tmp/
+**/.*-temp/
+**/.vitest-temp/
+**/.jest-mongoms-temp/
+
+# Local and operating-system files
+.DS_Store
+.gitignore.backup
+*.tsbuildinfo
+
+# Local environments and generated files
+.env
+.env.*
+!.env.example
+**/.venv/
+**/.venv-*/
+**/node_modules/
+**/.next/
+**/dist/
+**/build/
+**/coverage/
+**/*.tsbuildinfo
+**/__pycache__/
+**/*.pyc
+**/.pytest_cache/
+**/.jest-cache/
+**/.*-jest-cache/
+**/.vitest-temp/
+**/.*-tmp/
+**/.*-temp/
+**/.*-cache/
+.DS_Store
+.gitignore.backup
+
+# Local database and generated audit artifacts
+**/mongodump/
+**/database-dump/
+
+# Jest and test caches
+**/*.jest-cache/
+**/jest-cache/
+**/.cache/
+
+# Local generated review and audit data
+apps/api/data/comedk-sources/phase1b-review-*/
+apps/api/data/comedk-sources/staging-review-*/
+apps/api/data/comedk-sources/college-identity-review-*.json
+apps/api/data/comedk-sources/live-database-audit-*.json
+apps/api/data/comedk-sources/*dry-run*.json
+apps/api/data/comedk-sources/*import-result*.json
+
+# Local source PDFs
+apps/api/data/comedk-sources/*.pdf
+apps/api/data/kcet-sources/*.pdf
+
+# Temporary diagnostic scripts
+check_ids.cjs
+inspect_cutoffs.js
+test_match.cjs
+test_prediction.cjs
+test_trace.cjs
+
+# TypeScript build cache
+*.tsbuildinfo

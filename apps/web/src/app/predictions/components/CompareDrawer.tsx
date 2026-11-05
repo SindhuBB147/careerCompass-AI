@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import { apiClient, ApiError } from '../../../lib/api-client';
 import type { RankedCollegeResult } from '../types';
+import styles from '../prediction.module.css';
 
 interface CollegeDetail {
   name: string;
@@ -12,8 +13,10 @@ interface CollegeDetail {
 interface Props {
   selected: RankedCollegeResult[];
   onClose: () => void;
-  onRemove: (collegeId: string) => void;
+  onRemove: (comparisonId: string) => void;
 }
+
+const comparisonKey = (result: RankedCollegeResult) => result.collegeId;
 
 export function CompareDrawer({ selected, onClose, onRemove }: Props) {
   const [details, setDetails] = useState<Map<string, CollegeDetail>>(new Map());
@@ -28,7 +31,8 @@ export function CompareDrawer({ selected, onClose, onRemove }: Props) {
     // detail (highest/median package, hostel amenities) that isn't already
     // in the prediction result — fees/placement-avg/cutoff/scholarships are
     // shown directly from the already-computed prediction results.
-    apiClient.post<{ colleges: CollegeDetail[] }>('/colleges/compare', { collegeIds: selected.map(s => s.collegeId) })
+    const collegeIds = selected.map(s => s.collegeId).filter((id, index, ids) => ids.indexOf(id) === index);
+    apiClient.post<{ colleges: CollegeDetail[] }>('/colleges/compare', { collegeIds })
       .then(data => {
         const map = new Map<string, CollegeDetail>();
         for (const c of data.colleges) map.set(c.name, c);
@@ -41,10 +45,10 @@ export function CompareDrawer({ selected, onClose, onRemove }: Props) {
   if (selected.length === 0) return null;
 
   return (
-    <div style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 100, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={onClose}>
+    <div className={styles.compareOverlay} style={{ position: 'fixed', inset: 0, backgroundColor: 'rgba(0,0,0,0.5)', zIndex: 100, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }} onClick={onClose}>
       <div
-        className="card-editorial"
-        style={{ maxWidth: '1100px', width: '100%', maxHeight: '85vh', overflowY: 'auto', borderRadius: '24px 24px 0 0', padding: '32px' }}
+        className={'card-editorial ' + styles.compareDrawer}
+        style={{ maxWidth: '1100px', width: '100%', maxHeight: '85vh', overflowY: 'auto', borderRadius: '24px 24px 0 0', padding: '24px' }}
         onClick={e => e.stopPropagation()}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px' }}>
@@ -57,16 +61,16 @@ export function CompareDrawer({ selected, onClose, onRemove }: Props) {
         {error && <div style={{ color: '#B3261E', fontSize: '14px' }}>{error}</div>}
 
         {selected.length >= 2 && (
-          <div style={{ overflowX: 'auto' }}>
+          <div className={styles.compareTableWrap} style={{ overflowX: 'auto' }}>
             <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px' }}>
               <thead>
                 <tr>
                   <th style={{ textAlign: 'left', padding: '10px', color: 'var(--text-muted)', fontWeight: 600, minWidth: '140px' }}>Metric</th>
                   {selected.map(r => (
-                    <th key={r.collegeId} style={{ textAlign: 'left', padding: '10px', minWidth: '200px' }}>
+                    <th key={comparisonKey(r)} style={{ textAlign: 'left', padding: '10px', minWidth: '200px' }}>
                       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
                         <span className="font-serif" style={{ fontSize: '16px' }}>{r.collegeName}</span>
-                        <button onClick={() => onRemove(r.collegeId)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>✕</button>
+                        <button onClick={() => onRemove(comparisonKey(r))} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)' }}>✕</button>
                       </div>
                     </th>
                   ))}
@@ -76,8 +80,13 @@ export function CompareDrawer({ selected, onClose, onRemove }: Props) {
                 {[
                   { label: 'Course', get: (r: RankedCollegeResult) => r.courseName },
                   { label: 'NIRF Rank', get: (r: RankedCollegeResult) => r.nirfRank ? `#${r.nirfRank}` : 'Unranked' },
-                  { label: 'Admission Probability', get: (r: RankedCollegeResult) => `${r.probabilityPercent}% (${r.probabilityLevel})` },
+                  { label: 'Historical cutoff comparison', get: (r: RankedCollegeResult) => r.probabilityLevel },
                   { label: 'Previous Cutoff', get: (r: RankedCollegeResult) => r.previousYearCutoff ? `#${r.previousYearCutoff}` : '—' },
+                  {
+                    label: 'Verified cutoff source', get: (r: RankedCollegeResult) => r.historicalCutoffs.map(c =>
+                      `${c.year} Round ${c.round}${c.phase ? ` Phase ${c.phase}` : ''} ${c.category} #${c.closingRank.toLocaleString('en-IN')}${c.sourceBranchCode ? ` (${c.sourceBranchCode})` : ''}`,
+                    ).join(' · ') || '—',
+                  },
                   { label: 'Fees / year', get: (r: RankedCollegeResult) => r.feePerYear ? `₹${r.feePerYear.toLocaleString('en-IN')}` : '—' },
                   { label: 'Average Package', get: (r: RankedCollegeResult) => r.placementAverage ? `${r.placementAverage} LPA` : '—' },
                   {
@@ -108,7 +117,7 @@ export function CompareDrawer({ selected, onClose, onRemove }: Props) {
                   <tr key={row.label} style={{ borderTop: '1px solid var(--border-color)' }}>
                     <td style={{ padding: '10px', color: 'var(--text-muted)', fontWeight: 500 }}>{row.label}</td>
                     {selected.map(r => (
-                      <td key={r.collegeId} style={{ padding: '10px' }}>{row.get(r)}</td>
+                      <td key={comparisonKey(r)} style={{ padding: '10px' }}>{row.get(r)}</td>
                     ))}
                   </tr>
                 ))}

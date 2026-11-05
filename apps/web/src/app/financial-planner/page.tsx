@@ -11,6 +11,7 @@ import { DashboardSection } from './components/DashboardSection';
 import { ComparisonView } from './components/ComparisonView';
 import { RoiView } from './components/RoiView';
 import { ExpenseSimulatorView } from './components/ExpenseSimulatorView';
+import { ReportDownloadButton } from '../../components/ui/ReportDownloadButton';
 
 type SectionKey = 'dashboard' | 'planner' | 'fee-breakdown' | 'hostel-living' | 'loan' | 'roi' | 'comparison' | 'simulator';
 
@@ -72,10 +73,20 @@ function FinancialPlannerContent() {
   return (
     <div className="section-padding container-editorial" style={{ display: 'flex', flexDirection: 'column', gap: '48px' }}>
       <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', borderBottom: '1px solid var(--border-color)', paddingBottom: '32px' }}>
-        <span style={{ fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.15em', color: 'var(--accent-blue)', fontWeight: 600 }}>
-          Higher Education Economics
-        </span>
-        <h1 className="text-section-title font-serif">Financial Planning &amp; ROI Analysis</h1>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            <span style={{ fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.15em', color: 'var(--accent-blue)', fontWeight: 600 }}>
+              Higher Education Economics
+            </span>
+            <h1 className="text-section-title font-serif" style={{ margin: 0 }}>Financial Planning &amp; ROI Analysis</h1>
+          </div>
+          <ReportDownloadButton
+            reportType="financial_planning"
+            params={hasSelection ? { collegeCourseIds: [{ collegeId: selection.collegeId, courseId: selection.courseId }], hostelRequired: selection.hostelRequired } : undefined}
+            tooltip="Download Financial Report"
+            size="md"
+          />
+        </div>
         <p className="text-body" style={{ maxWidth: '720px' }}>
           Estimate your total cost of education, education loan EMIs, hostel &amp; living expenses, scholarship savings, and return on investment — grounded in real college fee and placement data.
         </p>

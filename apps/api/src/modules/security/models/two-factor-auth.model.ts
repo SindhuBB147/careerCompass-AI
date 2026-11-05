@@ -19,8 +19,8 @@ class RecoveryCode {
 @Schema({ timestamps: true })
 export class TwoFactorAuth {
   @Prop({ required: true, index: true }) userId: string;
-  @Prop({ required: true, enum: ['student', 'admin'] }) actorType: SecurityActorType;
-  @Prop({ enum: ['totp', 'email'], default: 'totp' }) method: TwoFactorMethod;
+  @Prop({ type: String, required: true, enum: ['student', 'admin'] }) actorType: SecurityActorType;
+  @Prop({ type: String, enum: ['totp', 'email'], default: 'totp' }) method: TwoFactorMethod;
   @Prop({ type: String, default: null }) totpSecretEncrypted: string | null;
   @Prop({ default: false }) isEnabled: boolean;
   @Prop({ type: Date, default: null }) enabledAt: Date | null;

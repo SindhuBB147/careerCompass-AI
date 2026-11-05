@@ -118,8 +118,8 @@ describe('ReportDataAggregatorService', () => {
   });
 
   afterAll(async () => {
-    await mongoose.disconnect();
-    await mongod.stop();
+    if (connection) await mongoose.disconnect();
+    if (mongod) await mongod.stop();
   });
 
   it('builds Admission Prediction data from real prediction records', async () => {

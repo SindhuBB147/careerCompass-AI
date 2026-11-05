@@ -17,6 +17,8 @@ export const PERMISSIONS = {
   AI_CONFIG_MANAGE: 'ai_config:manage',
   STUDENTS_DELETE: 'students:delete',
   SCHOLARSHIPS_DELETE: 'scholarships:delete',
+  WISHLIST_MANAGE: 'wishlist:manage',
+  KNOWLEDGE_MANAGE: 'knowledge:manage',
 } as const;
 
 export type Permission = typeof PERMISSIONS[keyof typeof PERMISSIONS];
@@ -30,14 +32,17 @@ export const ALL_PERMISSIONS: Permission[] = Object.values(PERMISSIONS);
 // change outside this module's scope.
 export const DEFAULT_ROLE_PERMISSIONS: Record<AdminRole, Permission[]> = {
   super_admin: ALL_PERMISSIONS,
-  data_manager: [PERMISSIONS.COLLEGES_DELETE, PERMISSIONS.CUTOFFS_RESOLVE],
+  data_manager: [
+    PERMISSIONS.COLLEGES_DELETE, PERMISSIONS.CUTOFFS_RESOLVE, PERMISSIONS.WISHLIST_MANAGE,
+    PERMISSIONS.KNOWLEDGE_MANAGE,
+  ],
   support_agent: [],
   b2b_account_manager: [],
   counsellor: [],
   moderator: [PERMISSIONS.AUDIT_VIEW],
   data_entry_operator: [],
-  content_manager: [],
-  ai_manager: [PERMISSIONS.AI_CONFIG_MANAGE],
+  content_manager: [PERMISSIONS.KNOWLEDGE_MANAGE],
+  ai_manager: [PERMISSIONS.AI_CONFIG_MANAGE, PERMISSIONS.KNOWLEDGE_MANAGE],
 };
 
 export function hasPermission(role: string, grantedPermissions: string[] | undefined, required: Permission): boolean {

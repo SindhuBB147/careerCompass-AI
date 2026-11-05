@@ -4,6 +4,7 @@ import { AiConversation, AiConversationSchema } from './models/ai-conversation.m
 import { AiUsageLog, AiUsageLogSchema } from './models/ai-usage-log.model';
 import { AiFeedback, AiFeedbackSchema } from './models/ai-feedback.model';
 import { UserAiMemory, UserAiMemorySchema } from './models/user-ai-memory.model';
+import { AuditLog, AuditLogSchema } from '../colleges/models/audit-log.model';
 import { CounsellorController } from './controllers/counsellor.controller';
 import { AdminCounsellorController } from './controllers/admin-counsellor.controller';
 import { CounsellorService } from './services/counsellor.service';
@@ -27,6 +28,7 @@ import { StudentReportsModule } from '../student-reports/student-reports.module'
       { name: AiUsageLog.name, schema: AiUsageLogSchema },
       { name: AiFeedback.name, schema: AiFeedbackSchema },
       { name: UserAiMemory.name, schema: UserAiMemorySchema },
+      { name: AuditLog.name, schema: AuditLogSchema },
     ]),
     AiClientModule,
     UsersModule,

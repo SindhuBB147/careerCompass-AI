@@ -7,6 +7,7 @@ import { useUserAuth } from '../../contexts/UserAuthContext';
 import { apiClient } from '../../lib/api-client';
 import { scholarshipsApi } from '../../lib/scholarships-api';
 import { EXAM_LABELS } from '../onboarding/types';
+import { ReportDownloadButton } from '../../components/ui/ReportDownloadButton';
 
 const NAV_SECTIONS = [
   { key: 'overview', label: 'Overview', icon: '🏠' },
@@ -97,7 +98,12 @@ function ProfileContent() {
           <span className="profile-completion-pct">{completionPct}%</span>
         </div>
 
-        <div className="profile-hero-actions">
+        <div className="profile-hero-actions" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+          <ReportDownloadButton
+            reportType="student_progress"
+            tooltip="Download Profile Summary"
+            size="md"
+          />
           {!profile?.onboarding?.completed && (
             <Link href="/onboarding" className="btn-editorial-primary" style={{ textDecoration: 'none' }}>Continue Setup</Link>
           )}

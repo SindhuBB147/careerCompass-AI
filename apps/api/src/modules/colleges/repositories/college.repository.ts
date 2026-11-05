@@ -1,10 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
-import { FilterQuery, Model } from 'mongoose';
-import { College, CollegeDocument, Course, PlacementEntry, StudentReview } from '../models/college.model';
+import { FilterQuery, Model, Types } from 'mongoose';
+import { College, CollegeDocument, Course, GalleryItem, PlacementEntry, StudentReview } from '../models/college.model';
 import { AuditLog, AuditLogDocument } from '../models/audit-log.model';
+import { buildCollegeLocationSuggestions, CollegeLocationFields, CollegeLocationSuggestion } from '../utils/college-location.util';
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
 
 export interface CollegeSearchFilters {
+  includeArchived?: boolean;
   q?: string;
   state?: string;
   city?: string;
@@ -44,39 +50,44 @@ export class CollegeRepository {
 
   async search(f: CollegeSearchFilters) {
     const q: FilterQuery<CollegeDocument> = {};
-    if (f.q) {
+    if (!f.includeArchived) q.status = { $ne: 'archived' };
+    const query = f.q?.trim();
+    if (query) {
+      const term = new RegExp(escapeRegExp(query), 'i');
       q.$or = [
-        { name: { $regex: f.q, $options: 'i' } },
-        { city: { $regex: f.q, $options: 'i' } },
-        { aliasNames: { $regex: f.q, $options: 'i' } },
+        { name: term },
+        { aliasNames: term },
+        { city: term },
+        { district: term },
+        { state: term },
+        { collegeId: term },
+        { collegeType: term },
+        { 'courses.name': term },
+        { 'courses.discipline': term },
       ];
     }
-    if (f.state) q.state = { $regex: new RegExp(`^${f.state}$`, 'i') };
-    if (f.city) q.city = { $regex: new RegExp(`^${f.city}$`, 'i') };
-    if (f.district) q.district = { $regex: new RegExp(`^${f.district}$`, 'i') };
+    if (f.state?.trim()) q.state = { $regex: new RegExp(`^${escapeRegExp(f.state.trim())}$`, 'i') };
+    if (f.city?.trim()) q.city = new RegExp(escapeRegExp(f.city.trim()), 'i');
+    if (f.district?.trim()) {
+      const district = new RegExp(escapeRegExp(f.district.trim()), 'i');
+      q.$and = (q.$and ?? []).concat([
+        { $or: [{ district }, { district: { $in: [null, ''] }, city: district }] },
+      ]);
+    }
     if (f.collegeType) {
-      // Accepts a single value ("Private") or a comma-separated list ("Government,Autonomous")
-      // so the frontend can render college type as a checkbox group, not just a single select.
       const types = f.collegeType.split(',').map(t => t.trim()).filter(Boolean);
       q.collegeType = types.length > 1
-        ? { $in: types.map(t => new RegExp(`^${t}$`, 'i')) }
-        : { $regex: new RegExp(`^${types[0]}$`, 'i') };
+        ? { $in: types.map(t => new RegExp(`^${escapeRegExp(t)}$`, 'i')) }
+        : { $regex: new RegExp(`^${escapeRegExp(types[0] ?? '')}$`, 'i') };
     }
-    if (f.branch) q['courses.name'] = { $regex: f.branch, $options: 'i' };
+    if (f.branch?.trim()) q['courses.name'] = new RegExp(escapeRegExp(f.branch.trim()), 'i');
     if (f.discipline) {
       if (f.discipline.toLowerCase() === 'engineering') {
-        // Course.discipline defaults to 'Engineering' in the schema, but
-        // several seeded engineering courses were inserted without the
-        // field set at all — course-matcher.util.ts (Admission Predictor)
-        // already treats a missing discipline as Engineering for the same
-        // reason; mirror that here so an explicit "Engineering" filter
-        // doesn't silently exclude those courses. Mongo's `field: null`
-        // query matches both explicitly-null and missing-field documents.
         q.$and = (q.$and ?? []).concat([
           { $or: [{ 'courses.discipline': { $regex: /^engineering$/i } }, { 'courses.discipline': null }] },
         ]);
       } else {
-        q['courses.discipline'] = { $regex: new RegExp(`^${f.discipline}$`, 'i') };
+        q['courses.discipline'] = { $regex: new RegExp(`^${escapeRegExp(f.discipline)}$`, 'i') };
       }
     }
     if (f.examCode) q['courses.examsAccepted'] = f.examCode.toUpperCase();
@@ -86,7 +97,7 @@ export class CollegeRepository {
       if (f.maxFee !== undefined) q['feeBreakdown.totalAnnualFee'].$lte = f.maxFee;
     }
     if (f.maxNirf !== undefined) q['accreditation.nirfRank'] = { $lte: f.maxNirf };
-    if (f.naac) q['accreditation.naac'] = { $regex: new RegExp(`^${f.naac}$`, 'i') };
+    if (f.naac) q['accreditation.naac'] = { $regex: new RegExp(`^${escapeRegExp(f.naac)}$`, 'i') };
     if (f.nbaOnly) q['accreditation.nbaCourses.0'] = { $exists: true };
     if (f.aicteApproved !== undefined) q.aicteApproved = f.aicteApproved;
     if (f.hostelAvailable) {
@@ -94,7 +105,6 @@ export class CollegeRepository {
         { $or: [{ 'hostelInfo.boysHostel': true }, { 'hostelInfo.girlsHostel': true }] },
       ]);
     }
-
     const sort: Record<string, 1 | -1> = {};
     const order = f.sortOrder === 'desc' ? -1 : 1;
     if (f.sortBy === 'nirf') sort['accreditation.nirfRank'] = 1;
@@ -102,7 +112,6 @@ export class CollegeRepository {
     else if (f.sortBy === 'placement') sort['placementSummary.0.medianPackage'] = -1;
     else if (f.sortBy === 'rating') sort.rating = -1;
     else sort.name = 1;
-
     const skip = (f.page - 1) * f.limit;
     const [results, totalResults] = await Promise.all([
       this.model.find(q).sort(sort).skip(skip).limit(f.limit).exec(),
@@ -111,20 +120,9 @@ export class CollegeRepository {
     return { results, totalResults };
   }
 
-  /**
-   * Distinct filter-option values for the college directory's filter panel,
-   * scoped to `examCode` when given (e.g. NEET should only ever offer
-   * Medical/Dental/AYUSH branches, not "Computer Science"). Powers the
-   * "filters change with the selected exam" UI requirement without
-   * hardcoding option lists client-side that would drift from real data.
-   */
   async getFacets(examCode?: string): Promise<CollegeFacets> {
-    const match: FilterQuery<CollegeDocument> = examCode
-      ? { 'courses.examsAccepted': examCode.toUpperCase() }
-      : {};
-
+    const match: FilterQuery<CollegeDocument> = examCode ? { 'courses.examsAccepted': examCode.toUpperCase() } : {};
     const courseMatch: Record<string, unknown> = examCode ? { 'courses.examsAccepted': examCode.toUpperCase() } : {};
-
     const [cities, districts, collegeTypes, naacGrades, courseFacets] = await Promise.all([
       this.model.distinct('city', match).exec(),
       this.model.distinct('district', { ...match, district: { $ne: null } }).exec(),
@@ -137,7 +135,6 @@ export class CollegeRepository {
         { $group: { _id: null, branches: { $addToSet: '$courses.name' }, disciplines: { $addToSet: '$courses.discipline' } } },
       ]).exec(),
     ]);
-
     return {
       cities: (cities as unknown as string[]).sort(),
       districts: (districts as unknown as string[]).sort(),
@@ -148,15 +145,14 @@ export class CollegeRepository {
     };
   }
 
-  /**
-   * Broad exam-scoped fetch for the Admission Probability Predictor —
-   * returns every verified college with at least one course accepting
-   * `examCode`. Course-name/discipline matching happens in the service
-   * layer (see predictions/utils/course-matcher.util.ts): the Karnataka
-   * college dataset is small enough (dozens of docs) that an in-memory
-   * filter after this indexed find is simpler and just as fast as a
-   * `$unwind` aggregation, and easier to keep readable.
-   */
+  async getLocationSuggestions(): Promise<CollegeLocationSuggestion[]> {
+    const records = await this.model.find({ status: { $ne: 'archived' } })
+      .select('_id collegeId city district contact.address contact.googleMapQuery')
+      .lean()
+      .exec();
+    return buildCollegeLocationSuggestions(records as CollegeLocationFields[]);
+  }
+
   findByExamAndDiscipline(examCode: string) {
     return this.model.find({ isVerified: true, 'courses.examsAccepted': examCode.toUpperCase() }).exec();
   }
@@ -164,6 +160,13 @@ export class CollegeRepository {
   async findById(id: string) {
     if (id.match(/^[0-9a-fA-F]{24}$/)) {
       return this.model.findById(id).exec();
+    }
+    if (id.match(/^[A-Z]\d{3,}$/i)) {
+      const upper = id.toUpperCase();
+      const byCollegeId = await this.model.findOne({ collegeId: upper }).exec();
+      if (byCollegeId) return byCollegeId;
+      const byAltCode = await this.model.findOne({ 'alternateAdmissionCodes.code': upper }).exec();
+      if (byAltCode) return byAltCode;
     }
     return this.model.findOne({ slug: id.toLowerCase() }).exec();
   }
@@ -173,11 +176,24 @@ export class CollegeRepository {
   }
 
   findByIds(ids: string[]) {
-    return this.model.find({ $or: [{ _id: { $in: ids.filter(i => i.match(/^[0-9a-fA-F]{24}$/)) } }, { slug: { $in: ids } }] }).exec();
+    const codeIds = ids.filter(i => i.match(/^[A-Z]\d{3,}$/i)).map(i => i.toUpperCase());
+    const objectIdStrings = ids.filter(i => i.match(/^[0-9a-fA-F]{24}$/));
+    const objectIds = objectIdStrings.map(i => new Types.ObjectId(i));
+    return this.model.find({
+      $or: [
+        { _id: { $in: objectIds } },
+        ...(codeIds.length ? [{ collegeId: { $in: codeIds } }, { 'alternateAdmissionCodes.code': { $in: codeIds } }] : []),
+        { slug: { $in: ids } },
+      ],
+    }).exec();
   }
 
   findByNameAndState(name: string, state: string) {
     return this.model.findOne({ name, state }).exec();
+  }
+
+  findByCollegeId(collegeId: string) {
+    return this.model.findOne({ collegeId: collegeId.toUpperCase() }).exec();
   }
 
   create(fields: Partial<College>) {
@@ -193,6 +209,14 @@ export class CollegeRepository {
     return this.model.findByIdAndDelete(id).exec();
   }
 
+  archive(id: string) {
+    return this.model.findByIdAndUpdate(id, { $set: { status: 'archived', archivedAt: new Date() } }, { new: true }).exec();
+  }
+
+  restore(id: string) {
+    return this.model.findByIdAndUpdate(id, { $set: { status: 'active', archivedAt: null } }, { new: true }).exec();
+  }
+
   exists(id: string) {
     return this.model.exists({ _id: id });
   }
@@ -200,15 +224,11 @@ export class CollegeRepository {
   addReview(collegeId: string, review: StudentReview) {
     return this.model.findByIdAndUpdate(
       collegeId,
-      {
-        $push: { reviewsList: review },
-        $inc: { reviewsCount: 1 },
-      },
+      { $push: { reviewsList: review }, $inc: { reviewsCount: 1 } },
       { new: true }
     ).exec();
   }
 
-  // Course operations
   addCourseIfNotExists(id: string, course: Course) {
     return this.model.findOneAndUpdate(
       { _id: id, 'courses.courseId': { $ne: course.courseId } },
@@ -217,18 +237,13 @@ export class CollegeRepository {
   }
 
   findCourse(collegeId: string, courseId: string) {
-    return this.model.findOne(
-      { _id: collegeId, 'courses.courseId': courseId }, { 'courses.$': 1 },
-    ).exec();
+    return this.model.findOne({ _id: collegeId, 'courses.courseId': courseId }, { 'courses.$': 1 }).exec();
   }
 
   updateCourse(collegeId: string, courseId: string, patch: Partial<Course>) {
     const set: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(patch)) if (v !== undefined) set[`courses.$.${k}`] = v;
-    return this.model.findOneAndUpdate(
-      { _id: collegeId, 'courses.courseId': courseId },
-      { $set: set }, { new: true },
-    ).exec();
+    return this.model.findOneAndUpdate({ _id: collegeId, 'courses.courseId': courseId }, { $set: set }, { new: true }).exec();
   }
 
   removeCourse(collegeId: string, courseId: string) {
@@ -243,7 +258,14 @@ export class CollegeRepository {
     ).exec();
   }
 
-  // Placement operations
+  updateSeatMatrix(collegeId: string, courseId: string, seatMatrix: unknown) {
+    return this.model.findOneAndUpdate(
+      { _id: collegeId, 'courses.courseId': courseId },
+      { $set: { 'courses.$.seatMatrix': seatMatrix } },
+      { new: true },
+    ).exec();
+  }
+
   addPlacementIfNotExists(id: string, entry: PlacementEntry) {
     return this.model.findOneAndUpdate(
       { _id: id, 'placementSummary.year': { $ne: entry.year } },
@@ -252,18 +274,51 @@ export class CollegeRepository {
   }
 
   findPlacementByYear(collegeId: string, year: number) {
-    return this.model.findOne(
-      { _id: collegeId, 'placementSummary.year': year }, { 'placementSummary.$': 1 },
-    ).exec();
+    return this.model.findOne({ _id: collegeId, 'placementSummary.year': year }, { 'placementSummary.$': 1 }).exec();
   }
 
   updatePlacement(collegeId: string, year: number, patch: Partial<PlacementEntry>) {
     const set: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(patch)) if (v !== undefined) set[`placementSummary.$.${k}`] = v;
+    return this.model.findOneAndUpdate({ _id: collegeId, 'placementSummary.year': year }, { $set: set }, { new: true }).exec();
+  }
+
+  addGalleryImage(collegeId: string, item: GalleryItem) {
+    return this.model.findByIdAndUpdate(collegeId, { $push: { gallery: item } }, { new: true }).exec();
+  }
+
+  findGalleryImage(collegeId: string, imageId: string) {
+    return this.model.findOne({ _id: collegeId, 'gallery.id': imageId }, { 'gallery.$': 1 }).exec();
+  }
+
+  updateGalleryImage(collegeId: string, imageId: string, patch: Partial<GalleryItem>) {
+    const set: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(patch)) if (v !== undefined) set[`gallery.$.${k}`] = v;
+    return this.model.findOneAndUpdate({ _id: collegeId, 'gallery.id': imageId }, { $set: set }, { new: true }).exec();
+  }
+
+  removeGalleryImage(collegeId: string, imageId: string) {
+    return this.model.findByIdAndUpdate(collegeId, { $pull: { gallery: { id: imageId } } }, { new: true }).exec();
+  }
+
+  async setPrimaryImage(collegeId: string, imageId: string, url: string) {
+    await this.model.updateOne({ _id: collegeId }, { $set: { 'gallery.$[].isPrimary': false } }).exec();
     return this.model.findOneAndUpdate(
-      { _id: collegeId, 'placementSummary.year': year },
-      { $set: set }, { new: true },
+      { _id: collegeId, 'gallery.id': imageId },
+      { $set: { bannerImage: url, 'gallery.$.isPrimary': true, 'gallery.$.verificationStatus': 'verified' } },
+      { new: true },
     ).exec();
+  }
+
+  async reorderGallery(collegeId: string, orderedIds: string[]) {
+    const ops = orderedIds.map((imageId, index) => ({
+      updateOne: {
+        filter: { _id: collegeId, 'gallery.id': imageId },
+        update: { $set: { 'gallery.$.displayOrder': index } },
+      },
+    }));
+    if (ops.length) await this.model.bulkWrite(ops);
+    return this.model.findById(collegeId).exec();
   }
 
   async recordAudit(entry: Partial<AuditLog>): Promise<void> {
@@ -272,5 +327,9 @@ export class CollegeRepository {
 
   getAuditLogs(filters?: { adminId?: string; targetId?: string }) {
     return this.auditModel.find(filters ?? {}).sort({ timestamp: -1 }).exec();
+  }
+
+  getModel(): Model<CollegeDocument> {
+    return this.model;
   }
 }

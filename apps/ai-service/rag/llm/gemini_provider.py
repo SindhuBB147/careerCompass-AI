@@ -28,7 +28,7 @@ class GeminiProvider(LLMProvider):
             "generationConfig": {"temperature": 0.2},
         }
 
-        async with httpx.AsyncClient(timeout=60.0) as client:
+        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0)) as client:
             resp = await client.post(
                 f"{self.base_url}/models/{self.model}:generateContent",
                 params={"key": self.api_key},
@@ -37,8 +37,13 @@ class GeminiProvider(LLMProvider):
             resp.raise_for_status()
             data = resp.json()
 
-        candidate = data["candidates"][0]
-        text = "".join(p.get("text", "") for p in candidate["content"]["parts"])
+        candidates = data.get("candidates") or []
+        if not candidates or not isinstance(candidates[0].get("content"), dict):
+            raise ValueError("Gemini returned no usable candidate")
+        parts = candidates[0]["content"].get("parts") or []
+        text = "".join(p.get("text", "") for p in parts if isinstance(p, dict) and isinstance(p.get("text"), str)).strip()
+        if not text:
+            raise ValueError("Gemini returned an empty response")
         usage = data.get("usageMetadata", {})
         return LlmResult(
             text=text,

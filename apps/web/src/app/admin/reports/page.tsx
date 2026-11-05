@@ -36,6 +36,7 @@ export default function ReportsAdminPage() {
       .finally(() => setIsLoadingCohort(false));
   };
 
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { loadCohort(); }, [adminToken, examCode]);
 
   return (

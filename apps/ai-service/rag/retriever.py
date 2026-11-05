@@ -1,5 +1,5 @@
 from dataclasses import dataclass
-from typing import List
+from typing import List, Optional
 
 import asyncpg
 
@@ -19,6 +19,11 @@ class RetrievedItem:
     title: str
     content: str
     score: float
+    # Only ever set for source_type == "document" chunks drawn from a PDF
+    # that had page markers (see rag/chunker.py) — never fabricated when
+    # the source format has no page concept (txt/docx/csv/json).
+    page_number: Optional[int] = None
+    page_range: Optional[str] = None
 
 
 @dataclass
@@ -67,6 +72,7 @@ async def retrieve(
     ranked = rerank(query, vector_matches, preferred_doc_types, top_n=settings.rerank_top_n)
 
     for chunk in ranked:
+        chunk_metadata = chunk.result.metadata or {}
         items.append(
             RetrievedItem(
                 tag=f"S{tag_idx}",
@@ -75,6 +81,8 @@ async def retrieve(
                 title=chunk.result.document_title,
                 content=chunk.result.content,
                 score=chunk.final_score,
+                page_number=chunk_metadata.get("page_number"),
+                page_range=chunk_metadata.get("page_range"),
             )
         )
         tag_idx += 1

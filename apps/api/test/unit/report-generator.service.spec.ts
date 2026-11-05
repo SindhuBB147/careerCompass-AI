@@ -57,9 +57,9 @@ describe('ReportGeneratorService', () => {
   });
 
   afterAll(async () => {
-    await mongoose.disconnect();
-    await mongod.stop();
-    await fs.rm(tmpDir, { recursive: true, force: true });
+    if (connection) await mongoose.disconnect();
+    if (mongod) await mongod.stop();
+    if (tmpDir) await fs.rm(tmpDir, { recursive: true, force: true });
   });
 
   it('generates a CSV report end-to-end with a real byte size and correct storage key shape', async () => {

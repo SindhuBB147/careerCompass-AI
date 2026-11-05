@@ -15,6 +15,10 @@ class Citation {
   @Prop({ required: true }) sourceId: string;
   @Prop({ required: true }) title: string;
   @Prop({ required: true }) snippet: string;
+  // Only ever set for sourceType 'document' chunks drawn from a PDF with
+  // page markers — never fabricated for formats with no page concept.
+  @Prop() page?: number;
+  @Prop() pageRange?: string;
 }
 
 class ActionButton {

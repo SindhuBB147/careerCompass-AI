@@ -7,6 +7,8 @@ import { CollegeCard } from './CollegeCard';
 interface CollegeGridProps {
   colleges: College[];
   isLoading: boolean;
+  error?: string | null;
+  onRetry?: () => void;
   favorites: string[];
   onToggleFavorite: (id: string) => void;
   compareIds: string[];
@@ -15,7 +17,7 @@ interface CollegeGridProps {
   onResetFilters: () => void;
 }
 
-export function CollegeGrid({ colleges, isLoading, favorites, onToggleFavorite, compareIds, onToggleCompare, maxCompare, onResetFilters }: CollegeGridProps) {
+export function CollegeGrid({ colleges, isLoading, error, onRetry, favorites, onToggleFavorite, compareIds, onToggleCompare, maxCompare, onResetFilters }: CollegeGridProps) {
   if (isLoading) {
     return (
       <div className="colleges-grid-cards" aria-busy="true" aria-label="Loading colleges">
@@ -26,11 +28,21 @@ export function CollegeGrid({ colleges, isLoading, favorites, onToggleFavorite, 
     );
   }
 
+  if (error) {
+    return (
+      <div className="card-editorial colleges-empty-state" role="alert">
+        <h3 className="font-serif colleges-empty-title">Search failed</h3>
+        <p className="text-body colleges-empty-desc">{error}</p>
+        <button type="button" onClick={onRetry} className="btn-editorial-primary">Retry search</button>
+      </div>
+    );
+  }
+
   if (colleges.length === 0) {
     return (
       <div className="card-editorial colleges-empty-state">
         <div className="colleges-empty-icon">🏛️</div>
-        <h3 className="font-serif colleges-empty-title">No Colleges Found</h3>
+        <h3 className="font-serif colleges-empty-title">No matching results found</h3>
         <p className="text-body colleges-empty-desc">
           Try adjusting your search criteria or resetting active filters.
         </p>

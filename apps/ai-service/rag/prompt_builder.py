@@ -56,7 +56,8 @@ def _serialize_context_items(items: List[RetrievedItem], max_chars: int) -> str:
     lines = []
     used = 0
     for item in items:
-        block = f"[{item.tag}] ({item.source_type}) {item.title}: {item.content}"
+        page_suffix = f" (p. {item.page_number})" if item.page_number else (f" (pp. {item.page_range})" if item.page_range else "")
+        block = f"[{item.tag}] ({item.source_type}) {item.title}{page_suffix}: {item.content}"
         if used + len(block) > max_chars and lines:
             break
         lines.append(block)

@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import type { College } from '../../lib/colleges-api';
+import { collegeImageSrc, onCollegeImageError } from '../../lib/college-image';
 
 // Deterministic, data-driven admission-difficulty label from each college's
 // best (lowest) course cutoff rank on file — NOT a personalized AI
@@ -35,14 +36,42 @@ export function CollegeCard({ college, isFavorite, onToggleFavorite, isComparing
   const latestPlacement = college.placementSummary?.[college.placementSummary.length - 1];
   const hasHostel = college.hostelInfo?.boysHostel || college.hostelInfo?.girlsHostel;
   const level = admissionLevel(college);
+  const href = `/colleges/${college.collegeId || college.slug}`;
 
   return (
-    <div className="card-editorial colleges-card">
+    <div className="card-editorial colleges-card colleges-card--clickable" style={{ position: 'relative' }}>
+
+      {/*
+        Full-card overlay link (Airbnb / LinkedIn pattern).
+        - Absolutely stretched to fill the entire card (z-index: 1).
+        - Interactive children (favorite button, compare label, View Details
+          link) are raised above it with position:relative + z-index:2.
+        - aria-label gives screen readers a clean description without
+          duplicating all the visible card text.
+        - tabIndex={0} keeps the card itself keyboard-focusable; Enter/Space
+          activate it via the native anchor behaviour.
+      */}
+      <Link
+        href={href}
+        className="colleges-card-overlay-link"
+        aria-label={`View details for ${college.name}`}
+        tabIndex={0}
+      />
+
       <div className="colleges-card-banner">
-        <img src={college.bannerImage} alt="" loading="lazy" className="colleges-card-banner-img" />
+        <img
+          src={collegeImageSrc(college.bannerImage)}
+          onError={onCollegeImageError}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="colleges-card-banner-img"
+        />
         <div className="colleges-card-banner-overlay" />
 
-        <img src={college.logo} alt={`${college.name} logo`} loading="lazy" className="colleges-card-logo" />
+        {college.logo && (
+          <img src={college.logo} alt={`${college.name} logo`} loading="lazy" className="colleges-card-logo" />
+        )}
 
         <div className="colleges-card-badges-top">
           {college.accreditation?.nirfRank && (
@@ -53,12 +82,16 @@ export function CollegeCard({ college, isFavorite, onToggleFavorite, isComparing
           )}
         </div>
 
+        {/* Favorite button — absolutely positioned by CSS (.colleges-card-favorite).
+            No inline position style here — overriding position:relative would break
+            the CSS position:absolute that pins it to the banner corner.
+            z-index is handled by .colleges-card-banner's stacking context (see CSS). */}
         <button
           type="button"
           className="colleges-card-favorite"
           aria-pressed={isFavorite}
           aria-label={isFavorite ? `Remove ${college.name} from favorites` : `Add ${college.name} to favorites`}
-          onClick={() => onToggleFavorite(id)}
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); onToggleFavorite(id); }}
         >
           {isFavorite ? '♥' : '♡'}
         </button>
@@ -71,7 +104,8 @@ export function CollegeCard({ college, isFavorite, onToggleFavorite, isComparing
         </div>
 
         <span className="colleges-card-location">
-          📍 {college.city}{college.district ? `, ${college.district}` : ''}, {college.state} • Estd {college.establishedYear}
+          📍 {college.city}{college.district ? `, ${college.district}` : ''}, {college.state}
+          {college.establishedYear ? ` • Estd ${college.establishedYear}` : ''}
         </span>
 
         <div className="colleges-card-chips">
@@ -89,25 +123,26 @@ export function CollegeCard({ college, isFavorite, onToggleFavorite, isComparing
           <div>
             <span className="colleges-card-stat-label">Highest Package</span>
             <strong className="colleges-card-stat-value">
-              {latestPlacement ? `₹${latestPlacement.highestPackage} LPA` : 'N/A'}
+              {latestPlacement?.highestPackage ? `₹${latestPlacement.highestPackage} LPA` : 'N/A'}
             </strong>
           </div>
           <div>
             <span className="colleges-card-stat-label">Avg Package</span>
             <strong className="colleges-card-stat-value">
-              {latestPlacement ? `₹${latestPlacement.averagePackage} LPA` : 'N/A'}
+              {latestPlacement?.averagePackage ? `₹${latestPlacement.averagePackage} LPA` : 'N/A'}
             </strong>
           </div>
           <div>
             <span className="colleges-card-stat-label">Annual Fee</span>
             <strong className="colleges-card-stat-value colleges-card-stat-accent">
-              {formatLakh(college.feeBreakdown?.totalAnnualFee ?? 0)}
+              {college.feeBreakdown?.totalAnnualFee ? formatLakh(college.feeBreakdown.totalAnnualFee) : 'Not publicly disclosed'}
             </strong>
           </div>
         </div>
 
-        <div className="colleges-card-actions">
-          <Link href={`/colleges/${college.slug}`} className="btn-editorial-primary colleges-card-cta">
+        {/* Actions row — raised above overlay link */}
+        <div className="colleges-card-actions" style={{ position: 'relative', zIndex: 2 }}>
+          <Link href={href} className="btn-editorial-primary colleges-card-cta">
             View Details
           </Link>
           <label className="colleges-card-compare">

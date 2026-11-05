@@ -1,7 +1,9 @@
 import json
+import logging
 from contextlib import asynccontextmanager
 from typing import Optional
 
+import asyncpg
 from fastapi import Depends, FastAPI, File, Header, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
@@ -14,6 +16,7 @@ from rag.document_processor import ingest_document, reindex_all, reindex_documen
 from rag.embeddings.factory import build_embedding_provider
 from rag.intent import classify_intent, expand_query
 from rag.llm.base import LlmMessage
+from rag.llm.fallback_provider import FallbackTemplateProvider
 from rag.llm.factory import build_llm_provider
 from rag.llm.provider_resolver import (
     UnconfiguredProviderError,
@@ -33,13 +36,27 @@ from rag.prompt_template_store import (
     update_template,
 )
 from rag.response_validator import validate_response
-from rag.retriever import retrieve
+from rag.retriever import RetrievedItem, RetrievalResult, retrieve
 from rag.search_entities import extract_entities
 from rag.search_intent import classify_search_intent
 from rag.suggestion_service import build_suggestions
-from rag.vectorstore import delete_document, list_documents, log_retrieval
+from rag.vectorstore import (
+    delete_document,
+    get_document,
+    keyword_search,
+    list_categories,
+    list_chunks_for_document,
+    list_documents,
+    log_document_event,
+    log_retrieval,
+    restore_document,
+)
 from schemas import (
+    ChunkSummary,
     CreatePromptTemplateRequest,
+    DocumentChunksResponse,
+    KnowledgeCategoriesResponse,
+    KnowledgeCategory,
     KnowledgeDocumentStatus,
     KnowledgeStatusResponse,
     KnowledgeUploadResponse,
@@ -57,6 +74,19 @@ from schemas import (
     UpdatePromptTemplateRequest,
 )
 
+logger = logging.getLogger("careercompass.ai")
+
+_INTERNAL_RESPONSE_MARKERS = (
+    "rule-based offline guidance", "available careercompass context", "system prompt",
+    "developer instructions", "internal memory", "retrieval metadata", "## context",
+    "## student profile", "never fabricate facts", "you are careercompass ai",
+)
+
+
+def _contains_internal_details(text: str) -> bool:
+    lowered = text.lower()
+    return any(marker in lowered for marker in _INTERNAL_RESPONSE_MARKERS)
+
 settings = get_settings()
 embedding_provider = build_embedding_provider(settings)
 # Static, env-detected default — used by /health (a liveness probe, not a
@@ -67,12 +97,17 @@ embedding_provider = build_embedding_provider(settings)
 llm_provider = build_llm_provider(settings)
 predictor = AdmissionPredictor()
 
-ALLOWED_UPLOAD_EXTENSIONS = {".pdf", ".txt", ".docx"}
+ALLOWED_UPLOAD_EXTENSIONS = {".pdf", ".txt", ".docx", ".csv", ".json"}
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await get_pool()
+    try:
+        await get_pool()
+        app.state.postgres_available = True
+    except Exception as exc:  # noqa: BLE001
+        app.state.postgres_available = False
+        logger.warning("Postgres unavailable at startup; offline counselor guidance remains available (%s)", type(exc).__name__)
     yield
     await close_pool()
 
@@ -86,12 +121,14 @@ def verify_internal_token(x_internal_token: Optional[str] = Header(default=None)
 
 
 @app.get("/health")
-def health_check():
+async def health_check():
+    postgres_available = getattr(app.state, "postgres_available", None)
     return {
-        "status": "ok",
+        "status": "ok" if postgres_available is not False else "degraded",
         "service": "ai-service",
         "llm_provider": llm_provider.name,
         "embedding_provider": embedding_provider.name,
+        "postgres": "connected" if postgres_available is True else "unavailable" if postgres_available is False else "not-checked",
     }
 
 
@@ -110,33 +147,65 @@ async def _active_prompt_header(pool) -> Optional[str]:
         return None
 
 
-async def _run_rag_pipeline(req: RagQueryRequest):
-    pool = await get_pool()
+async def _prepare_rag(req: RagQueryRequest):
+    """Treat database-backed provider settings and retrieval as enrichment,
+    not as prerequisites for basic rule-based counselor guidance."""
     intent_result = classify_intent(req.query)
-    active_llm_provider = await resolve_llm_provider(pool, settings)
-
-    retrieval = await retrieve(
-        pool, embedding_provider, settings, req.query, intent_result, req.structured_context
+    pool = None
+    active_llm_provider = build_llm_provider(settings)
+    retrieval = RetrievalResult(
+        items=[
+            RetrievedItem(
+                tag=f"S{index}", source_type=item.type, source_id=item.id,
+                title=item.title, content=item.content, score=1.0,
+            )
+            for index, item in enumerate(req.structured_context, start=1)
+        ],
+        vector_matches=[],
     )
+    try:
+        pool = await get_pool()
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Counselor database unavailable; continuing without vector retrieval (%s)", type(exc).__name__)
 
-    prompt_header = await _active_prompt_header(pool)
+    if pool is not None:
+        try:
+            active_llm_provider = await resolve_llm_provider(pool, settings)
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Could not resolve live counselor provider; using configured default (%s)", type(exc).__name__)
+        try:
+            retrieval = await retrieve(
+                pool, embedding_provider, settings, req.query, intent_result, req.structured_context
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Counselor retrieval failed; using supplied verified context only (%s)", type(exc).__name__)
+
+    prompt_header = await _active_prompt_header(pool) if pool is not None else None
     system_prompt = build_system_prompt(req.student_context, retrieval.items, system_prompt_header=prompt_header)
     history = build_history(
         [t.model_dump() for t in req.conversation_history], max_turns=settings.max_history_turns
     )
+    return pool, intent_result, active_llm_provider, retrieval, system_prompt, history
 
-    llm_result = await active_llm_provider.generate(system_prompt, history, req.query)
+
+async def _run_rag_pipeline(req: RagQueryRequest):
+    pool, intent_result, active_llm_provider, retrieval, system_prompt, history = await _prepare_rag(req)
+
+    try:
+        llm_result = await active_llm_provider.generate(system_prompt, history, req.query)
+        if not llm_result.text.strip() or _contains_internal_details(llm_result.text):
+            raise ValueError("Provider returned an empty or non-user-facing answer")
+    except Exception as exc:  # noqa: BLE001 — keep chat usable if a configured model is offline
+        logger.warning("Configured counselor provider failed; using rule-based fallback (%s)", type(exc).__name__)
+        active_llm_provider = FallbackTemplateProvider()
+        llm_result = await active_llm_provider.generate(system_prompt, history, req.query)
 
     validation = validate_response(llm_result.text, retrieval.items, llm_result.degraded)
     citations = build_citations(llm_result.text, retrieval.items)
     suggestions = build_suggestions(intent_result.primary, req.structured_context)
 
-    reasoning = (
-        f"Classified as a '{intent_result.primary}' question. "
-        f"Retrieved {len(retrieval.items)} source(s) "
-        f"({len(req.structured_context)} platform record(s), {len(retrieval.items) - len(req.structured_context)} document chunk(s)); "
-        f"grounded {validation.grounded_numeric_claims}/{validation.total_numeric_claims} numeric claim(s) in the answer against them."
-    )
+    # Retrieval and classifier diagnostics belong in server logs, not the student chat.
+    reasoning = ""
 
     try:
         await log_retrieval(
@@ -180,23 +249,23 @@ async def rag_query(req: RagQueryRequest):
 @app.post("/rag/query/stream", dependencies=[Depends(verify_internal_token)])
 async def rag_query_stream(req: RagQueryRequest):
     async def event_stream():
-        pool = await get_pool()
-        intent_result = classify_intent(req.query)
-        active_llm_provider = await resolve_llm_provider(pool, settings)
-        retrieval = await retrieve(
-            pool, embedding_provider, settings, req.query, intent_result, req.structured_context
-        )
-        prompt_header = await _active_prompt_header(pool)
-        system_prompt = build_system_prompt(req.student_context, retrieval.items, system_prompt_header=prompt_header)
-        history = build_history(
-            [t.model_dump() for t in req.conversation_history], max_turns=settings.max_history_turns
-        )
+        pool, intent_result, active_llm_provider, retrieval, system_prompt, history = await _prepare_rag(req)
 
         full_text = ""
         usage_sink: dict = {}
-        async for delta in active_llm_provider.generate_stream(system_prompt, history, req.query, usage_sink=usage_sink):
-            full_text += delta
-            yield f"data: {_sse_json({'delta': delta})}\n\n"
+        try:
+            async for delta in active_llm_provider.generate_stream(system_prompt, history, req.query, usage_sink=usage_sink):
+                full_text += delta
+                yield f"data: {_sse_json({'delta': delta})}\n\n"
+            if not full_text.strip() or _contains_internal_details(full_text):
+                raise ValueError("Provider returned an empty or non-user-facing answer")
+        except Exception as exc:  # noqa: BLE001 — replace partial model output with a deterministic answer
+            logger.warning("Configured counselor stream failed; replacing it with rule-based fallback (%s)", type(exc).__name__)
+            active_llm_provider = FallbackTemplateProvider()
+            fallback_result = await active_llm_provider.generate(system_prompt, history, req.query)
+            full_text = fallback_result.text
+            usage_sink = {"tokens_in": 0, "tokens_out": 0}
+            yield f"event: replace\ndata: {_sse_json({'text': full_text})}\n\n"
 
         validation = validate_response(full_text, retrieval.items, provider_degraded=(active_llm_provider.name == "fallback"))
         citations = build_citations(full_text, retrieval.items)
@@ -213,6 +282,7 @@ async def rag_query_stream(req: RagQueryRequest):
             "related_colleges": suggestions.related_colleges,
             "action_buttons": [b.model_dump() for b in suggestions.action_buttons],
             "provider": active_llm_provider.name,
+            "degraded": active_llm_provider.name == "fallback",
             "tokens_in": usage_sink.get("tokens_in", 0),
             "tokens_out": usage_sink.get("tokens_out", 0),
         }
@@ -261,11 +331,14 @@ async def knowledge_upload(
         raise HTTPException(status_code=400, detail=f"File exceeds {settings.max_upload_mb}MB limit")
 
     pool = await get_pool()
-    outcome = await ingest_document(
-        pool, embedding_provider, settings,
-        title=title or file.filename or "Untitled document",
-        doc_type=doc_type, filename=file.filename, raw_bytes=raw_bytes, uploaded_by=uploaded_by,
-    )
+    try:
+        outcome = await ingest_document(
+            pool, embedding_provider, settings,
+            title=title or file.filename or "Untitled document",
+            doc_type=doc_type, filename=file.filename, raw_bytes=raw_bytes, uploaded_by=uploaded_by,
+        )
+    except asyncpg.ForeignKeyViolationError:
+        raise HTTPException(status_code=400, detail=f"Unknown doc_type '{doc_type}'")
     return KnowledgeUploadResponse(
         document_id=outcome.document_id, title=outcome.title, status=outcome.status,
         chunk_count=outcome.chunk_count, reused_existing=outcome.reused_existing,
@@ -287,9 +360,9 @@ async def knowledge_reindex(req: ReindexRequest):
 
 
 @app.get("/knowledge/status", response_model=KnowledgeStatusResponse, dependencies=[Depends(verify_internal_token)])
-async def knowledge_status():
+async def knowledge_status(q: Optional[str] = None):
     pool = await get_pool()
-    docs = await list_documents(pool)
+    docs = await keyword_search(pool, q) if q else await list_documents(pool)
     documents = [
         KnowledgeDocumentStatus(
             id=str(d["id"]), title=d["title"], doc_type=d["doc_type"], status=d["status"],
@@ -308,7 +381,47 @@ async def knowledge_delete(document_id: str):
     deleted = await delete_document(pool, document_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Document not found")
+    await log_document_event(pool, document_id, "deleted")
     return {"deleted": True, "document_id": document_id}
+
+
+@app.post("/knowledge/{document_id}/restore", dependencies=[Depends(verify_internal_token)])
+async def knowledge_restore(document_id: str):
+    pool = await get_pool()
+    restored = await restore_document(pool, document_id)
+    if not restored:
+        raise HTTPException(status_code=404, detail="Document not found, or not deleted")
+    await log_document_event(pool, document_id, "restored")
+    return {"restored": True, "document_id": document_id}
+
+
+@app.get("/knowledge/categories", response_model=KnowledgeCategoriesResponse, dependencies=[Depends(verify_internal_token)])
+async def knowledge_categories():
+    pool = await get_pool()
+    rows = await list_categories(pool)
+    return KnowledgeCategoriesResponse(
+        categories=[KnowledgeCategory(code=r["code"], label=r["label"], description=r["description"]) for r in rows]
+    )
+
+
+@app.get("/knowledge/{document_id}/chunks", response_model=DocumentChunksResponse, dependencies=[Depends(verify_internal_token)])
+async def knowledge_chunks(document_id: str):
+    pool = await get_pool()
+    doc = await get_document(pool, document_id)
+    if doc is None:
+        raise HTTPException(status_code=404, detail="Document not found")
+    rows = await list_chunks_for_document(pool, document_id)
+    chunks = [
+        ChunkSummary(
+            chunk_id=str(r["id"]),
+            chunk_index=r["chunk_index"],
+            snippet=r["content"][:300],
+            page_number=(r["metadata"] or {}).get("page_number"),
+            page_range=(r["metadata"] or {}).get("page_range"),
+        )
+        for r in rows
+    ]
+    return DocumentChunksResponse(document_id=document_id, chunks=chunks)
 
 
 def _file_extension(filename: str) -> str:

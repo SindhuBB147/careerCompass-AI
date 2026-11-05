@@ -122,7 +122,7 @@ function SearchPageInner() {
           <div className="card-editorial colleges-empty-state">
             <div className="colleges-empty-icon">✨</div>
             <h3 className="font-serif colleges-empty-title">Ask anything about admissions</h3>
-            <p className="text-body colleges-empty-desc">Try "Government engineering colleges in Bangalore" or "Scholarships for SC students".</p>
+            <p className="text-body colleges-empty-desc">Try &quot;Government engineering colleges in Bangalore&quot; or &quot;Scholarships for SC students&quot;.</p>
           </div>
         )}
 
@@ -150,7 +150,7 @@ function SearchPageInner() {
                   <div className="colleges-empty-icon">🔍</div>
                   <h3 className="font-serif colleges-empty-title">No exact matches</h3>
                   <p className="text-body colleges-empty-desc">
-                    We couldn't find results matching every part of that query. Try removing a filter, or broadening your budget, location, or course.
+                    We couldn&apos;t find results matching every part of that query. Try removing a filter, or broadening your budget, location, or course.
                   </p>
                 </div>
               ) : (

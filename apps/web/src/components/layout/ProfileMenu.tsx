@@ -24,6 +24,7 @@ const PRIMARY_LINKS: MenuLink[] = [
   { href: '/roadmap', icon: '🛣️', label: 'Career Roadmap' },
   { href: '/counsellor', icon: '💬', label: 'AI Counsellor' },
   { href: '/notifications', icon: '🔔', label: 'Notifications' },
+  { href: '/reports', icon: '📄', label: 'My Reports' },
 ];
 
 const SETTINGS_LINKS: MenuLink[] = [

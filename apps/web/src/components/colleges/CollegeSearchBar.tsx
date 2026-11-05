@@ -42,8 +42,17 @@ export function CollegeSearchBar({ value, onChange, onSubmit, examCode }: Colleg
   const [suggestions, setSuggestions] = useState<College[]>([]);
   const [recentSearches, setRecentSearches] = useState<string[]>([]);
   const [aiSuggestions, setAiSuggestions] = useState<SearchSuggestions | null>(null);
+  const [loadingQuery, setLoadingQuery] = useState('');
+  const [searchedQuery, setSearchedQuery] = useState('');
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
-  const debouncedValue = useDebouncedValue(value, 300);
+  const activeSearchRef = useRef<AbortController | null>(null);
+  const requestSequenceRef = useRef(0);
+  const debouncedValue = useDebouncedValue(value, 450);
+  const query = value.trim();
+  const normalizedQuery = query.toLocaleLowerCase();
+  const isDebouncing = query.length >= 2 && debouncedValue.trim().toLocaleLowerCase() !== normalizedQuery;
 
   const { listening, speechSupported, toggleListening } = useSpeechRecognition({
     onResult: (transcript) => commitSearch(transcript),
@@ -54,29 +63,49 @@ export function CollegeSearchBar({ value, onChange, onSubmit, examCode }: Colleg
   }, []);
 
   useEffect(() => {
-    if (isFocused && !aiSuggestions) {
-      searchApi.getSuggestions().then(setAiSuggestions).catch(() => setAiSuggestions(null));
-    }
+    if (!isFocused || aiSuggestions) return;
+    const controller = new AbortController();
+    searchApi.getSuggestions(controller.signal).then(setAiSuggestions).catch(() => {
+      if (!controller.signal.aborted) setAiSuggestions(null);
+    });
+    return () => controller.abort();
   }, [isFocused, aiSuggestions]);
 
   useEffect(() => {
-    let cancelled = false;
-    if (!debouncedValue.trim()) {
+    const currentQuery = value.trim();
+    const normalized = currentQuery.toLocaleLowerCase();
+    if (currentQuery.length < 2 || debouncedValue.trim().toLocaleLowerCase() !== normalized) {
       setSuggestions([]);
+      setLoadingQuery('');
       return;
     }
-    collegesApi
-      .search({ q: debouncedValue, examCode, limit: 5 })
+    const controller = new AbortController();
+    const sequence = requestSequenceRef.current;
+    activeSearchRef.current = controller;
+    setLoadingQuery(normalized);
+    setSearchError(null);
+    collegesApi.search({ q: currentQuery, examCode, limit: 5 }, controller.signal)
       .then((res) => {
-        if (!cancelled) setSuggestions(res.results);
+        if (!controller.signal.aborted && sequence === requestSequenceRef.current) {
+          setSuggestions(res.results);
+          setSearchedQuery(normalized);
+        }
       })
-      .catch(() => {
-        if (!cancelled) setSuggestions([]);
+      .catch((error: unknown) => {
+        if (!controller.signal.aborted && sequence === requestSequenceRef.current) {
+          setSuggestions([]);
+          setSearchedQuery(normalized);
+          setSearchError(error instanceof Error ? error.message : 'Search failed. Please try again.');
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted && sequence === requestSequenceRef.current) setLoadingQuery('');
       });
     return () => {
-      cancelled = true;
+      controller.abort();
+      if (activeSearchRef.current === controller) activeSearchRef.current = null;
     };
-  }, [debouncedValue, examCode]);
+  }, [value, debouncedValue, examCode, retryToken]);
 
   useEffect(() => {
     function handleClickOutside(e: MouseEvent) {
@@ -88,8 +117,19 @@ export function CollegeSearchBar({ value, onChange, onSubmit, examCode }: Colleg
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const commitSearch = (term: string) => {
+  const changeQuery = (term: string) => {
+    requestSequenceRef.current += 1;
+    activeSearchRef.current?.abort();
+    activeSearchRef.current = null;
+    setSuggestions([]);
+    setSearchError(null);
+    setSearchedQuery('');
+    setLoadingQuery('');
     onChange(term);
+  };
+
+  const commitSearch = (term: string) => {
+    changeQuery(term);
     pushRecentSearch(term);
     setRecentSearches(readRecentSearches());
     setIsFocused(false);
@@ -97,7 +137,7 @@ export function CollegeSearchBar({ value, onChange, onSubmit, examCode }: Colleg
   };
 
   const hasAiSuggestions = !!aiSuggestions && (aiSuggestions.trendingSearches.length > 0 || aiSuggestions.suggestedQueries.length > 0);
-  const showDropdown = isFocused && (suggestions.length > 0 || (!value.trim() && (recentSearches.length > 0 || POPULAR_SEARCHES.length > 0 || hasAiSuggestions)));
+  const showDropdown = isFocused;
 
   const dropdownId = 'college-search-suggestions';
 
@@ -113,7 +153,7 @@ export function CollegeSearchBar({ value, onChange, onSubmit, examCode }: Colleg
         aria-label="Search colleges by name, course, branch, city, district, state, NIRF rank, or college type"
         placeholder="Search college name, course, branch, city, NIRF rank..."
         value={value}
-        onChange={(e) => onChange(e.target.value)}
+        onChange={(e) => changeQuery(e.target.value)}
         onFocus={() => setIsFocused(true)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') commitSearch(value);
@@ -146,6 +186,21 @@ export function CollegeSearchBar({ value, onChange, onSubmit, examCode }: Colleg
 
       {showDropdown && (
         <div id={dropdownId} className="colleges-search-dropdown" role="listbox">
+          {query.length === 0 && (
+            <div className="colleges-search-section" role="status">Start typing to search</div>
+          )}
+          {query.length === 1 && (
+            <div className="colleges-search-section" role="status">Type at least 2 characters</div>
+          )}
+          {query.length >= 2 && (isDebouncing || loadingQuery === normalizedQuery) && (
+            <div className="colleges-search-section" role="status" aria-live="polite">Searching…</div>
+          )}
+          {query.length >= 2 && !isDebouncing && loadingQuery !== normalizedQuery && searchError && searchedQuery === normalizedQuery && (
+            <div className="colleges-search-section" role="alert">
+              <span>{searchError}</span>{' '}
+              <button type="button" onMouseDown={(e) => e.preventDefault()} onClick={() => setRetryToken((n) => n + 1)}>Retry</button>
+            </div>
+          )}
           {suggestions.length > 0 && (
             <div className="colleges-search-section">
               <span className="colleges-search-section-title">Colleges</span>
@@ -163,6 +218,10 @@ export function CollegeSearchBar({ value, onChange, onSubmit, examCode }: Colleg
                 </button>
               ))}
             </div>
+          )}
+
+          {query.length >= 2 && !isDebouncing && !loadingQuery && !searchError && searchedQuery === normalizedQuery && suggestions.length === 0 && (
+            <div className="colleges-search-section" role="status">No matching results found</div>
           )}
 
           {!value.trim() && hasAiSuggestions && (

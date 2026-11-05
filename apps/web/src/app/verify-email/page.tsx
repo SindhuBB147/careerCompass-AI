@@ -80,7 +80,7 @@ export default function VerifyEmailPage() {
         <div className="auth-header">
           <span className="auth-eyebrow">Account Verification</span>
           <h1 className="text-section-title font-serif auth-title">Verify Your Email</h1>
-          <p className="auth-subtitle">We've sent a verification code to <strong>{user?.email}</strong>. Enter it below.</p>
+          <p className="auth-subtitle">We&apos;ve sent a verification code to <strong>{user?.email}</strong>. Enter it below.</p>
         </div>
 
         <div className="card-editorial auth-card">

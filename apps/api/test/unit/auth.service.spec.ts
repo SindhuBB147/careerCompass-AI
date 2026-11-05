@@ -364,4 +364,46 @@ describe('AuthService — student auth, OAuth linking, sessions', () => {
         .rejects.toBeInstanceOf(InvalidCredentialsException);
     });
   });
+
+  // seedInitialAdminIfMissing used to hardcode a plaintext credential in
+  // source — it now only seeds when SEED_ADMIN_EMAIL/SEED_ADMIN_PASSWORD
+  // are configured, so a deployment with neither set (the default) does
+  // nothing instead of silently provisioning a known account.
+  describe('onModuleInit — initial admin seeding', () => {
+    it('does nothing when SEED_ADMIN_EMAIL/SEED_ADMIN_PASSWORD are unset', async () => {
+      await authService.onModuleInit();
+      expect(adminUserRepoMock.findByEmail).not.toHaveBeenCalled();
+      expect(adminUserRepoMock.create).not.toHaveBeenCalled();
+    });
+
+    it('creates the admin from configured env vars when none exists yet', async () => {
+      configMock.get.mockImplementation((key: string) => {
+        if (key === 'SEED_ADMIN_EMAIL') return 'owner@example.com';
+        if (key === 'SEED_ADMIN_PASSWORD') return 'Sup3rSecret!';
+        return null;
+      });
+      adminUserRepoMock.findByEmail.mockResolvedValue(null);
+
+      await authService.onModuleInit();
+
+      expect(adminUserRepoMock.create).toHaveBeenCalledWith(expect.objectContaining({
+        email: 'owner@example.com', role: 'super_admin', isActive: true,
+      }));
+    });
+
+    it('repairs the password of an existing seeded admin whose password has drifted', async () => {
+      configMock.get.mockImplementation((key: string) => {
+        if (key === 'SEED_ADMIN_EMAIL') return 'owner@example.com';
+        if (key === 'SEED_ADMIN_PASSWORD') return 'Sup3rSecret!';
+        return null;
+      });
+      const staleHash = await passwordService.hash('some-other-password');
+      adminUserRepoMock.findByEmail.mockResolvedValue({ id: 'admin-1', passwordHash: staleHash, isActive: true, lockedUntil: null });
+      adminUserRepoMock.setPasswordHash = jest.fn();
+
+      await authService.onModuleInit();
+
+      expect(adminUserRepoMock.setPasswordHash).toHaveBeenCalledWith('admin-1', expect.any(String));
+    });
+  });
 });

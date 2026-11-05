@@ -1,4 +1,4 @@
-import { Module } from '@nestjs/common';
+import { forwardRef, Module } from '@nestjs/common';
 import { MongooseModule } from '@nestjs/mongoose';
 import { GeneratedReport, GeneratedReportSchema } from './models/report.model';
 import { Prediction, PredictionSchema } from '../predictions/models/prediction.model';
@@ -30,7 +30,7 @@ import { MailerModule } from '../../common/mailer/mailer.module';
       // same precedent WishlistEnrichmentService uses (see wishlist.module.ts).
       { name: Prediction.name, schema: PredictionSchema },
     ]),
-    UsersModule, CollegesModule, PredictionsModule, FinancialPlanningModule,
+    UsersModule, CollegesModule, forwardRef(() => PredictionsModule), FinancialPlanningModule,
     ScholarshipsModule, RoadmapModule, WishlistModule, MailerModule,
   ],
   controllers: [StudentReportsController],
@@ -39,6 +39,6 @@ import { MailerModule } from '../../common/mailer/mailer.module';
     PdfRendererService, ExcelRendererService, CsvRendererService, HtmlTemplateService,
     ReportGeneratorService, ReportShareService, ReportEmailService,
   ],
-  exports: [ReportGeneratorService],
+  exports: [ReportGeneratorService, PdfRendererService],
 })
 export class StudentReportsModule {}

@@ -22,8 +22,8 @@ describe('ReportShareService', () => {
   });
 
   afterAll(async () => {
-    await mongoose.disconnect();
-    await mongod.stop();
+    if (connection) await mongoose.disconnect();
+    if (mongod) await mongod.stop();
   });
 
   it('creates a share, resolves it publicly with a sanitized projection, then disables it', async () => {

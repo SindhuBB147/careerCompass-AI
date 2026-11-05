@@ -4,8 +4,9 @@ import {
 } from 'class-validator';
 
 export class PredictorFiltersDto {
-  @IsOptional() @IsIn(['Government', 'Private', 'Autonomous', 'Deemed']) collegeType?: string;
-  @IsOptional() @IsString() city?: string;
+  @IsOptional() @IsString() course?: string;
+  @IsOptional() @IsString() search?: string;
+  @IsOptional() @IsString() collegeType?: string;
   @IsOptional() @IsString() district?: string;
   @IsOptional() @IsNumber() @Min(0) minFee?: number;
   @IsOptional() @IsNumber() @Min(0) maxFee?: number;
@@ -21,8 +22,12 @@ export class PredictCollegesDto {
 
   @IsInt() @Min(1) @Max(2000000) rank: number;
 
-  /** Required for KCET/NEET (validated per-exam in the service); ignored for COMEDK. */
+  /** KCET/NEET reservation category, or source-defined COMEDK seat type. */
   @IsOptional() @IsString() category?: string;
+
+  /** Optional source-year and round filters for historical COMEDK cutoffs. */
+  @IsOptional() @IsInt() @Min(2000) @Max(2100) cutoffYear?: number;
+  @IsOptional() @IsInt() @Min(1) @Max(10) cutoffRound?: number;
 
   /** KCET only — one of KCET_DISCIPLINE_OPTIONS' labels. */
   @IsOptional() @IsString() discipline?: string;
@@ -34,8 +39,8 @@ export class PredictCollegesDto {
 
   @IsOptional() @ValidateNested() @Type(() => PredictorFiltersDto) filters?: PredictorFiltersDto;
 
-  @IsOptional() @IsIn(['nirf', 'probability']) sortBy: 'nirf' | 'probability' = 'nirf';
+  @IsOptional() @IsIn(['nirf', 'fee_asc', 'placement_desc', 'rank_fit']) sortBy: 'nirf' | 'fee_asc' | 'placement_desc' | 'rank_fit' = 'rank_fit';
 
   @IsOptional() @IsInt() @Min(1) page: number = 1;
-  @IsOptional() @IsInt() @Min(1) @Max(50) limit: number = 20;
+  @IsOptional() @IsInt() @Min(1) @Max(50) limit: number = 4;
 }

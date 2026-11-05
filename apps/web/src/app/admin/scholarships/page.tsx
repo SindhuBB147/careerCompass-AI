@@ -365,9 +365,9 @@ function ScholarshipsTab({ initialAction }: { initialAction: string | null }) {
             </div>
             <div className="admin-form-group" data-span="2"><label className="admin-form-label">Documents Required (comma-separated)</label>
               <textarea className="input-editorial" rows={2} value={form.documents} onChange={e => setForm({ ...form, documents: e.target.value })} placeholder="Aadhaar Card, Income Certificate, Marks Cards…" style={{ resize: 'vertical' }} /></div>
-            <div className="admin-form-group" data-span="2"><label className="admin-form-label">Application Steps — one per line as "Title: Description"</label>
+            <div className="admin-form-group" data-span="2"><label className="admin-form-label">Application Steps — one per line as &quot;Title: Description&quot;</label>
               <textarea className="input-editorial" rows={4} value={form.applicationStepsText} onChange={e => setForm({ ...form, applicationStepsText: e.target.value })} placeholder={'Check Eligibility: Review criteria below\nCollect Documents: Gather required documents'} style={{ resize: 'vertical' }} /></div>
-            <div className="admin-form-group" data-span="2"><label className="admin-form-label">FAQs — one per line as "Question? | Answer."</label>
+            <div className="admin-form-group" data-span="2"><label className="admin-form-label">FAQs — one per line as &quot;Question? | Answer.&quot;</label>
               <textarea className="input-editorial" rows={3} value={form.faqsText} onChange={e => setForm({ ...form, faqsText: e.target.value })} placeholder={'Is this renewable? | Yes, subject to minimum marks each year.'} style={{ resize: 'vertical' }} /></div>
 
             <div className="admin-form-group" data-span="2" style={{ borderTop: '1px solid var(--border-color)', paddingTop: '14px', marginTop: '4px' }}>

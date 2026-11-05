@@ -37,6 +37,8 @@ class SourceCitation(BaseModel):
     source_id: str
     title: str
     snippet: str
+    page_number: Optional[int] = None
+    page_range: Optional[str] = None
 
 
 class ActionButton(BaseModel):
@@ -86,6 +88,29 @@ class KnowledgeDocumentStatus(BaseModel):
 class KnowledgeStatusResponse(BaseModel):
     documents: List[KnowledgeDocumentStatus]
     total_chunks: int
+
+
+class KnowledgeCategory(BaseModel):
+    code: str
+    label: str
+    description: Optional[str] = None
+
+
+class KnowledgeCategoriesResponse(BaseModel):
+    categories: List[KnowledgeCategory]
+
+
+class ChunkSummary(BaseModel):
+    chunk_id: str
+    chunk_index: int
+    snippet: str
+    page_number: Optional[int] = None
+    page_range: Optional[str] = None
+
+
+class DocumentChunksResponse(BaseModel):
+    document_id: str
+    chunks: List[ChunkSummary]
 
 
 class ReindexRequest(BaseModel):

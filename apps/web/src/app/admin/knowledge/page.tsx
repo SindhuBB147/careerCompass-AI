@@ -1,61 +1,52 @@
 'use client';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useAdminAuth } from '../../../contexts/AdminAuthContext';
-import { apiClient, ApiError } from '../../../lib/api-client';
+import { ApiError } from '../../../lib/api-client';
+import {
+  adminKnowledgeApi, type KnowledgeCategory, type KnowledgeChunkSummary, type KnowledgeDocument, type KnowledgeUsageSummary,
+} from '../../../lib/admin-api';
 import { StatCard } from '../../../components/admin/StatCard';
+import { AdminTable, type AdminTableColumn } from '../../../components/admin/AdminTable';
+import { AdminModal } from '../../../components/admin/AdminModal';
+import { FileDropInput } from '../../../components/admin/FileDropInput';
 
-interface KnowledgeDocument {
-  id: string;
-  title: string;
-  doc_type: string;
-  status: string;
-  chunk_count: number;
-  embedding_model: string | null;
-  source_filename: string | null;
-  created_at: string;
-  updated_at: string;
+const STATUS_LABELS: Record<string, string> = {
+  indexed: 'Indexed',
+  processing: 'Processing',
+  failed: 'Failed',
+  needs_ocr: 'Needs OCR',
+};
+
+function statusTone(status: string): 'admin-status-success' | 'admin-status-danger' | 'admin-status-warning' {
+  if (status === 'indexed') return 'admin-status-success';
+  if (status === 'failed') return 'admin-status-danger';
+  return 'admin-status-warning'; // processing, needs_ocr, and any future in-progress states
 }
-
-interface UsageSummary {
-  totalRequests: number;
-  avgConfidence: number | null;
-  avgLatencyMs: number | null;
-  lowConfidenceRate: number;
-  erroredRate: number;
-  totalTokensIn: number;
-  totalTokensOut: number;
-  totalCostUsd: number;
-  avgCostPerRequest: number;
-  byIntent: Array<{ intent: string; count: number }>;
-}
-
-const DOC_TYPES = [
-  { value: 'brochure', label: 'College Brochure' },
-  { value: 'admission_rules', label: 'Admission Rules' },
-  { value: 'scholarship_pdf', label: 'Scholarship PDF' },
-  { value: 'circular', label: 'Government Circular' },
-  { value: 'placement_report', label: 'Placement Report' },
-  { value: 'faq', label: 'FAQ' },
-  { value: 'general', label: 'General' },
-];
 
 export default function AdminKnowledgePage() {
   const { adminToken } = useAdminAuth();
   const [documents, setDocuments] = useState<KnowledgeDocument[]>([]);
   const [totalChunks, setTotalChunks] = useState(0);
-  const [usage, setUsage] = useState<UsageSummary | null>(null);
+  const [usage, setUsage] = useState<KnowledgeUsageSummary | null>(null);
+  const [categories, setCategories] = useState<KnowledgeCategory[]>([]);
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
-  const [docType, setDocType] = useState('brochure');
+  const [search, setSearch] = useState('');
+
+  const [docType, setDocType] = useState('');
   const [title, setTitle] = useState('');
+  const [file, setFile] = useState<File | null>(null);
   const [uploading, setUploading] = useState(false);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [chunksDoc, setChunksDoc] = useState<KnowledgeDocument | null>(null);
+  const [chunks, setChunks] = useState<KnowledgeChunkSummary[] | null>(null);
+  const [chunksLoading, setChunksLoading] = useState(false);
 
   const loadStatus = useCallback(async () => {
     if (!adminToken) return;
     setLoading(true);
     try {
-      const status = await apiClient.get<{ documents: KnowledgeDocument[]; total_chunks: number }>('/admin/ai-counsellor/knowledge/status', adminToken);
+      const status = await adminKnowledgeApi.status(adminToken);
       setDocuments(status.documents);
       setTotalChunks(status.total_chunks);
     } catch (err) {
@@ -68,34 +59,41 @@ export default function AdminKnowledgePage() {
   const loadUsage = useCallback(async () => {
     if (!adminToken) return;
     try {
-      const data = await apiClient.get<UsageSummary>('/admin/ai-counsellor/usage', adminToken);
-      setUsage(data);
+      setUsage(await adminKnowledgeApi.usage(adminToken));
     } catch {
       // Usage stats are supplementary — a failure here shouldn't block the knowledge page.
     }
   }, [adminToken]);
 
-  useEffect(() => { loadStatus(); loadUsage(); }, [loadStatus, loadUsage]);
+  const loadCategories = useCallback(async () => {
+    if (!adminToken) return;
+    try {
+      const { categories: cats } = await adminKnowledgeApi.categories(adminToken);
+      setCategories(cats);
+      setDocType(prev => prev || cats[0]?.code || '');
+    } catch {
+      // Categories are used for the upload form's dropdown only — a
+      // failure here shouldn't block viewing already-indexed documents.
+    }
+  }, [adminToken]);
+
+  useEffect(() => { loadStatus(); loadUsage(); loadCategories(); }, [loadStatus, loadUsage, loadCategories]);
 
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
-    const file = fileInputRef.current?.files?.[0];
-    if (!file || !adminToken) return;
+    if (!file || !adminToken || !docType) return;
 
     setUploading(true);
     setMessage(null);
     try {
-      const form = new FormData();
-      form.append('file', file);
-      const params = new URLSearchParams({ docType });
-      if (title.trim()) params.set('title', title.trim());
-
-      const result = await apiClient.postForm<{ title: string; status: string; chunk_count: number; reused_existing: boolean }>(
-        `/admin/ai-counsellor/knowledge/upload?${params.toString()}`, form, adminToken,
-      );
-      setMessage({ type: 'success', text: `"${result.title}" ${result.reused_existing ? 'already indexed (unchanged)' : `indexed successfully (${result.chunk_count} chunks).`}` });
+      const result = await adminKnowledgeApi.upload(adminToken, file, docType, title);
+      const statusLabel = STATUS_LABELS[result.status] ?? result.status;
+      setMessage({
+        type: result.status === 'failed' ? 'error' : 'success',
+        text: `"${result.title}" ${result.reused_existing ? 'already indexed (unchanged)' : `${statusLabel.toLowerCase()} (${result.chunk_count} chunks).`}`,
+      });
       setTitle('');
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      setFile(null);
       loadStatus();
     } catch (err) {
       setMessage({ type: 'error', text: err instanceof ApiError ? err.message : 'Upload failed.' });
@@ -108,8 +106,7 @@ export default function AdminKnowledgePage() {
     if (!adminToken) return;
     setMessage(null);
     try {
-      const query = documentId ? `?documentId=${documentId}` : '';
-      await apiClient.post(`/admin/ai-counsellor/knowledge/reindex${query}`, undefined, adminToken);
+      await adminKnowledgeApi.reindex(adminToken, documentId);
       setMessage({ type: 'success', text: documentId ? 'Document reindexed.' : 'All documents reindexed.' });
       loadStatus();
     } catch (err) {
@@ -117,16 +114,51 @@ export default function AdminKnowledgePage() {
     }
   };
 
-  const handleDelete = async (documentId: string) => {
+  const handleDelete = async (doc: KnowledgeDocument) => {
     if (!adminToken) return;
+    if (!confirm(`Delete "${doc.title}"? It will stop being used by the AI Counsellor. This can't be undone from this page.`)) return;
     setMessage(null);
     try {
-      await apiClient.del(`/admin/ai-counsellor/knowledge/${documentId}`, adminToken);
+      await adminKnowledgeApi.remove(adminToken, doc.id);
       loadStatus();
     } catch (err) {
       setMessage({ type: 'error', text: err instanceof ApiError ? err.message : 'Delete failed.' });
     }
   };
+
+  const openChunks = async (doc: KnowledgeDocument) => {
+    if (!adminToken) return;
+    setChunksDoc(doc);
+    setChunks(null);
+    setChunksLoading(true);
+    try {
+      const result = await adminKnowledgeApi.chunks(adminToken, doc.id);
+      setChunks(result.chunks);
+    } catch (err) {
+      setMessage({ type: 'error', text: err instanceof ApiError ? err.message : 'Failed to load chunks.' });
+      setChunksDoc(null);
+    } finally {
+      setChunksLoading(false);
+    }
+  };
+
+  const filteredDocuments = search
+    ? documents.filter(d =>
+        d.title.toLowerCase().includes(search.toLowerCase()) || d.doc_type.toLowerCase().includes(search.toLowerCase()),
+      )
+    : documents;
+
+  const columns: AdminTableColumn<KnowledgeDocument>[] = [
+    { key: 'title', label: 'Title', sortable: true },
+    { key: 'doc_type', label: 'Type', sortable: true },
+    {
+      key: 'status', label: 'Status', sortable: true,
+      render: d => <span className={`admin-status-badge ${statusTone(d.status)}`}>{STATUS_LABELS[d.status] ?? d.status}</span>,
+    },
+    { key: 'chunk_count', label: 'Chunks', sortable: true, align: 'right' },
+    { key: 'embedding_model', label: 'Embedding Model', render: d => d.embedding_model ?? '—' },
+    { key: 'updated_at', label: 'Updated', sortable: true, render: d => new Date(d.updated_at).toLocaleDateString(), exportValue: d => d.updated_at },
+  ];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -134,7 +166,7 @@ export default function AdminKnowledgePage() {
         <div>
           <h1 className="font-serif admin-page-title">AI Counsellor Knowledge Base</h1>
           <p className="admin-page-subtitle">
-            Upload brochures, admission rules, scholarship circulars, and placement reports for the RAG pipeline to retrieve from.
+            Upload brochures, admission rules, scholarship circulars, seat matrices, and placement reports for the RAG pipeline to retrieve from.
             {' '}{totalChunks} chunk{totalChunks === 1 ? '' : 's'} indexed across {documents.length} document{documents.length === 1 ? '' : 's'}.
           </p>
         </div>
@@ -147,66 +179,75 @@ export default function AdminKnowledgePage() {
         <StatCard label="Avg Confidence" value={usage?.avgConfidence != null ? usage.avgConfidence.toFixed(2) : '—'} />
         <StatCard label="Low-Confidence Rate" value={usage ? `${(usage.lowConfidenceRate * 100).toFixed(0)}%` : '—'} />
         <StatCard label="Avg Latency" value={usage?.avgLatencyMs != null ? `${Math.round(usage.avgLatencyMs)}ms` : '—'} />
-        <StatCard
-          label="Total Tokens"
-          value={usage ? (usage.totalTokensIn + usage.totalTokensOut).toLocaleString() : '—'}
-        />
+        <StatCard label="Total Tokens" value={usage ? (usage.totalTokensIn + usage.totalTokensOut).toLocaleString() : '—'} />
         <StatCard label="Estimated Cost" value={usage ? `$${usage.totalCostUsd.toFixed(4)}` : '—'} />
       </div>
 
       <div className="card-editorial" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
         <h2 className="font-serif" style={{ fontSize: '17px', margin: 0 }}>Upload Document</h2>
-        <form onSubmit={handleUpload} style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
-          <input ref={fileInputRef} type="file" accept=".pdf,.txt,.docx" className="input-editorial" style={{ width: 'auto' }} required />
-          <select value={docType} onChange={e => setDocType(e.target.value)} className="input-editorial" style={{ width: 'auto' }}>
-            {DOC_TYPES.map(t => <option key={t.value} value={t.value}>{t.label}</option>)}
-          </select>
-          <input type="text" placeholder="Title (optional)" value={title} onChange={e => setTitle(e.target.value)} className="input-editorial" style={{ flex: 1, minWidth: '180px' }} />
-          <button type="submit" className="btn-editorial-primary" style={{ padding: '10px 20px', fontSize: '13px' }} disabled={uploading}>{uploading ? 'Uploading…' : 'Upload & Index'}</button>
-          <button type="button" onClick={() => handleReindex()} className="btn-editorial-secondary" style={{ padding: '10px 20px', fontSize: '13px' }}>Rebuild All Embeddings</button>
+        <form onSubmit={handleUpload} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+          <FileDropInput
+            accept=".pdf,.txt,.docx,.csv,.json"
+            label="Choose or drop a PDF, TXT, DOCX, CSV, or JSON file"
+            hint="Scanned PDFs with no text layer are flagged “Needs OCR” rather than silently failing."
+            selectedFileName={file?.name}
+            onFileSelected={setFile}
+          />
+          <div style={{ display: 'flex', gap: '12px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <select value={docType} onChange={e => setDocType(e.target.value)} className="input-editorial" style={{ width: 'auto' }}>
+              {categories.map(c => <option key={c.code} value={c.code}>{c.label}</option>)}
+            </select>
+            <input type="text" placeholder="Title (optional)" value={title} onChange={e => setTitle(e.target.value)} className="input-editorial" style={{ flex: 1, minWidth: '180px' }} />
+            <button type="submit" className="btn-editorial-primary" style={{ padding: '10px 20px', fontSize: '13px' }} disabled={uploading || !file}>
+              {uploading ? 'Uploading…' : 'Upload & Index'}
+            </button>
+            <button type="button" onClick={() => handleReindex()} className="btn-editorial-secondary" style={{ padding: '10px 20px', fontSize: '13px' }}>
+              Rebuild All Embeddings
+            </button>
+          </div>
         </form>
       </div>
 
-      <div className="card-editorial admin-table-card" style={{ padding: '0 !important' }}>
-        <div className="admin-table-toolbar"><h2 className="font-serif" style={{ fontSize: '17px', margin: 0 }}>Documents</h2></div>
-        <div className="admin-table-wrap">
-          {loading ? (
+      <AdminTable
+        columns={columns}
+        rows={filteredDocuments}
+        rowKey={d => d.id}
+        isLoading={loading}
+        emptyMessage="No documents uploaded yet."
+        searchValue={search}
+        onSearchChange={setSearch}
+        searchPlaceholder="Search by title or type…"
+        exportFilename="knowledge-base-documents"
+        rowActions={d => (
+          <div className="admin-table-row-actions">
+            <button className="admin-table-action-btn" onClick={() => openChunks(d)}>View Chunks</button>
+            <button className="admin-table-action-btn" onClick={() => handleReindex(d.id)}>Reindex</button>
+            <button className="admin-table-action-btn" data-danger="true" onClick={() => handleDelete(d)}>Delete</button>
+          </div>
+        )}
+      />
+
+      {chunksDoc && (
+        <AdminModal title={`Chunks — ${chunksDoc.title}`} onClose={() => setChunksDoc(null)} wide>
+          {chunksLoading ? (
             <p className="admin-loading">Loading…</p>
-          ) : documents.length === 0 ? (
-            <div className="admin-empty-state"><div className="admin-empty-icon">📚</div><p style={{ margin: 0 }}>No documents uploaded yet.</p></div>
+          ) : !chunks || chunks.length === 0 ? (
+            <div className="admin-empty-state"><div className="admin-empty-icon">📄</div><p style={{ margin: 0 }}>No chunks indexed for this document yet.</p></div>
           ) : (
-            <table className="admin-table">
-              <thead>
-                <tr>
-                  <th>Title</th><th>Type</th><th>Status</th><th>Chunks</th><th>Embedding Model</th><th>Updated</th><th></th>
-                </tr>
-              </thead>
-              <tbody>
-                {documents.map(doc => (
-                  <tr key={doc.id}>
-                    <td>{doc.title}</td>
-                    <td>{doc.doc_type}</td>
-                    <td>
-                      <span className={`admin-status-badge ${doc.status === 'indexed' ? 'admin-status-success' : doc.status === 'failed' ? 'admin-status-danger' : 'admin-status-warning'}`}>
-                        {doc.status}
-                      </span>
-                    </td>
-                    <td>{doc.chunk_count}</td>
-                    <td>{doc.embedding_model ?? '—'}</td>
-                    <td>{new Date(doc.updated_at).toLocaleDateString()}</td>
-                    <td>
-                      <div className="admin-table-row-actions">
-                        <button className="admin-table-action-btn" onClick={() => handleReindex(doc.id)}>Reindex</button>
-                        <button className="admin-table-action-btn" data-danger="true" onClick={() => handleDelete(doc.id)}>Delete</button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', maxHeight: '60vh', overflowY: 'auto' }}>
+              {chunks.map(c => (
+                <div key={c.chunk_id} style={{ fontSize: '13px', padding: '10px 12px', borderRadius: '10px', background: 'var(--bg-main)', border: '1px solid var(--border-color)' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', color: 'var(--text-muted)', fontSize: '11px' }}>
+                    <span>Chunk {c.chunk_index}</span>
+                    <span>{c.page_number ? `p. ${c.page_number}` : c.page_range ? `pp. ${c.page_range}` : 'no page info'}</span>
+                  </div>
+                  <div style={{ marginTop: '4px', color: 'var(--text-secondary)' }}>{c.snippet}</div>
+                </div>
+              ))}
+            </div>
           )}
-        </div>
-      </div>
+        </AdminModal>
+      )}
     </div>
   );
 }

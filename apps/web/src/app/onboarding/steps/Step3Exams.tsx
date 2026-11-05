@@ -28,7 +28,7 @@ export function Step3Exams({ data, onChange }: { data: Step3Data; onChange: (pat
     <Fragment>
       <div className="wizard-step-heading">
         <h2 className="font-serif">Entrance Examination</h2>
-        <p>Select every entrance exam you've taken or plan to take, then add your scores.</p>
+        <p>Select every entrance exam you&apos;ve taken or plan to take, then add your scores.</p>
       </div>
 
       <div className="wizard-field">

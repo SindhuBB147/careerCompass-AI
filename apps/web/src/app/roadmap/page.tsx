@@ -5,6 +5,7 @@ import { useUserAuth } from '../../contexts/UserAuthContext';
 import { roadmapApi, type CareerSummary, type MilestoneStatus, type Roadmap } from '../../lib/roadmap-api';
 import { ApiError } from '../../lib/api-client';
 import { CareerPathSelector } from './components/CareerPathSelector';
+import Journey3D from './components/Journey3D';
 import { PhaseTimelineView } from './components/PhaseTimelineView';
 import { KanbanView } from './components/KanbanView';
 import { ChecklistView } from './components/ChecklistView';
@@ -16,6 +17,7 @@ import { PlacementPrepView } from './components/PlacementPrepView';
 import { HigherStudiesView } from './components/HigherStudiesView';
 import { AiMentorPanel } from './components/AiMentorPanel';
 import { RoadmapPrintable } from './components/RoadmapPrintable';
+import { ReportDownloadButton } from '../../components/ui/ReportDownloadButton';
 
 type TabKey = 'timeline' | 'kanban' | 'checklist' | 'analytics' | 'skills' | 'certifications' | 'projects' | 'placement' | 'higher_studies' | 'mentor' | 'export';
 
@@ -123,24 +125,38 @@ export default function RoadmapPage() {
 
   return (
     <div className="section-padding container-editorial" style={{ display: 'flex', flexDirection: 'column', gap: '40px' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', borderBottom: '1px solid var(--border-color)', paddingBottom: '32px' }}>
-        <span style={{ fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.15em', color: 'var(--accent-blue)', fontWeight: 600 }}>Career Roadmap</span>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: '16px', flexWrap: 'wrap' }}>
-          <div>
-            <h1 className="text-section-title font-serif">{roadmap.careerName}</h1>
-            <p className="text-body" style={{ maxWidth: '640px' }}>Personalized from your profile — updated as you make progress.</p>
+      <section className="roadmap-hero" style={{ display: 'flex', flexDirection: 'column', gap: '24px', paddingBottom: '32px', borderBottom: '1px solid var(--border-color)' }}>
+        <div className="hero-content" style={{ display: 'flex', flexWrap: 'wrap', gap: '24px', alignItems: 'flex-start' }}>
+          <div className="hero-left" style={{ flex: '1 1 300px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <div className="hero-header" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', alignItems: 'flex-end', gap: '16px' }}>
+              <div>
+                <h1 className="text-section-title font-serif">{roadmap.careerName}</h1>
+                <p className="text-body" style={{ maxWidth: '640px' }}>Personalized from your profile — updated as you make progress.</p>
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+                <ReportDownloadButton reportType="career_roadmap" tooltip="Download Roadmap" size="md" />
+                <button type="button" className="btn-editorial-secondary" onClick={() => { setRoadmap(null); roadmapApi.getCareers(accessToken).then(setCareers); }}>
+                  Switch Career
+                </button>
+              </div>
+            </div>
+            <div className="hero-progress" style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+              <div className="roadmap-progress-track" style={{ flex: '1 1 280px' }}>
+                <div className="roadmap-progress-fill" style={{ width: `${roadmap.analytics.completionPercent}%` }} />
+              </div>
+              <span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>{roadmap.analytics.completionPercent}% complete · {roadmap.analytics.completedCount}/{roadmap.analytics.totalCount} milestones</span>
+            </div>
+            <div className="continue-card" style={{ padding: '12px 16px', background: 'var(--card-bg)', borderRadius: '8px', boxShadow: '0 2px 8px rgba(0,0,0,0.1)' }}>
+              <button className="btn-editorial-primary" onClick={() => { /* focus next tab */ setTab('timeline'); }}>
+                Continue your journey
+              </button>
+            </div>
           </div>
-          <button type="button" className="btn-editorial-secondary" onClick={() => { setRoadmap(null); roadmapApi.getCareers(accessToken).then(setCareers); }}>
-            Switch Career
-          </button>
-        </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-          <div className="roadmap-progress-track" style={{ maxWidth: '280px' }}>
-            <div className="roadmap-progress-fill" style={{ width: `${roadmap.analytics.completionPercent}%` }} />
+          <div className="hero-right" style={{ flex: '1 1 400px', minHeight: '380px', maxHeight: '460px' }}>
+            <Journey3D roadmap={roadmap} onMilestoneSelect={handleMilestoneUpdate} />
           </div>
-          <span style={{ fontSize: '14px', color: 'var(--text-secondary)' }}>{roadmap.analytics.completionPercent}% complete · {roadmap.analytics.completedCount}/{roadmap.analytics.totalCount} milestones</span>
         </div>
-      </div>
+      </section>
 
       <div className="roadmap-tab-row financial-tab-row">
         {TABS.map(t => (

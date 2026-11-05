@@ -15,8 +15,8 @@ export type ReportFormat = typeof REPORT_FORMATS[number];
 @Schema({ timestamps: true })
 export class GeneratedReport {
   @Prop({ required: true, index: true }) userId: string;
-  @Prop({ required: true, enum: REPORT_TYPES }) reportType: ReportType;
-  @Prop({ required: true, enum: REPORT_FORMATS }) format: ReportFormat;
+  @Prop({ type: String, required: true, enum: REPORT_TYPES }) reportType: ReportType;
+  @Prop({ type: String, required: true, enum: REPORT_FORMATS }) format: ReportFormat;
   @Prop({ required: true }) storageKey: string;
   @Prop({ required: true }) sizeBytes: number;
   @Prop({ type: Object, default: null }) params: Record<string, unknown> | null;

@@ -55,8 +55,8 @@ describe('WishlistComparisonService', () => {
   });
 
   afterAll(async () => {
-    await mongoose.disconnect();
-    await mongod.stop();
+    if (connection) await mongoose.disconnect();
+    if (mongod) await mongod.stop();
   });
 
   beforeEach(async () => {

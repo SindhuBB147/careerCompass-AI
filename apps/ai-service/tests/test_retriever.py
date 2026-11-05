@@ -11,7 +11,7 @@ class _FakeSettings:
 
 
 async def _seed(pool, embedding_provider, title, text, doc_type="faq"):
-    doc = await upsert_document(
+    doc, _ = await upsert_document(
         pool, title=title, doc_type=doc_type, source_filename=f"{title}.txt",
         content_hash=f"hash-{title}", content=text, metadata={}, uploaded_by="test",
     )

@@ -32,7 +32,7 @@ class _FakeSettings:
 
 async def _seed_golden_set(pool, embedding_provider):
     for title, doc_type, text in GOLDEN_DOCS:
-        doc = await upsert_document(
+        doc, _ = await upsert_document(
             pool, title=title, doc_type=doc_type, source_filename=f"{title}.txt",
             content_hash=f"hash-{title}", content=text, metadata={}, uploaded_by="test",
         )

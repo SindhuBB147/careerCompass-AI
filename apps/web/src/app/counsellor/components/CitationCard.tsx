@@ -25,7 +25,7 @@ export function CitationCard({ citations }: { citations: Citation[] }) {
         aria-expanded={expanded}
         style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', background: 'none', border: 'none', cursor: 'pointer', padding: 0, fontSize: '12px', color: 'var(--text-muted)', fontWeight: 600 }}
       >
-        <Pin size={12} aria-hidden="true" /> {citations.length} verified source{citations.length > 1 ? 's' : ''} {expanded ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+        <Pin size={12} aria-hidden="true" style={{ flexShrink: 0 }} /> {citations.length} verified source{citations.length > 1 ? 's' : ''} {expanded ? <ChevronUp size={12} style={{ flexShrink: 0 }} /> : <ChevronDown size={12} style={{ flexShrink: 0 }} />}
       </button>
       {expanded && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
@@ -33,7 +33,10 @@ export function CitationCard({ citations }: { citations: Citation[] }) {
             <div key={c.tag} style={{ fontSize: '13px', padding: '10px 12px', borderRadius: '10px', background: 'var(--bg-main)', border: '1px solid var(--border-color)' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
                 <strong>{c.title}</strong>
-                <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>[{c.tag}] {SOURCE_LABELS[c.sourceType] ?? c.sourceType}</span>
+                <span style={{ color: 'var(--text-muted)', fontSize: '11px' }}>
+                  [{c.tag}] {SOURCE_LABELS[c.sourceType] ?? c.sourceType}
+                  {c.page ? ` · p. ${c.page}` : c.pageRange ? ` · pp. ${c.pageRange}` : ''}
+                </span>
               </div>
               <div style={{ color: 'var(--text-secondary)', marginTop: '4px' }}>{c.snippet}</div>
             </div>

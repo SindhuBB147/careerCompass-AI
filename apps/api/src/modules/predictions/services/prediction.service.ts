@@ -75,7 +75,7 @@ export class PredictionService {
   async getPrediction(userId: string, collegeId: string, courseId: string, examCode: string): Promise<PredictionResult> {
     // Check for a fresh cached prediction
     const cached = await this.model.findOne({ userId, collegeId, courseId, examCode }).exec();
-    if (cached && cached.expiresAt && cached.expiresAt > new Date()) {
+    if (cached && cached.modelVersion === 'v2.0' && cached.expiresAt && cached.expiresAt > new Date()) {
       // Non-null: this query only ever matches genuine admission-prediction
       // docs (examCode here is a real exam code, never the 'ROI' sentinel
       // getRoi() uses), which always populate these fields.
@@ -91,6 +91,18 @@ export class PredictionService {
     // Fetch cutoff trend
     const trend = await this.cutoffService.getTrend(collegeId, courseId, examCode.toUpperCase(), examProfile.categoryUsed ?? user.category ?? 'General');
 
+    // Multiple rounds in one counselling year are not independent historical
+    // observations. Do not present a probability when fewer than two years of
+    // verified cutoffs exist for this exact exam, college, course and category.
+    const historicalYears = new Set(trend.map((cutoff: any) => cutoff.year)).size;
+    if (historicalYears < 2) {
+      throw new DomainException(
+        'INSUFFICIENT_DATA',
+        `At least two years of verified ${examCode.toUpperCase()} cutoffs are required for this college, course, and category.`,
+        HttpStatus.UNPROCESSABLE_ENTITY,
+      );
+    }
+
     // Compute trending closing rank (weighted average, recent years weighted 2x)
     const trendingClosingRank = computeTrendingClosingRank(trend.map((t: any) => ({ year: t.year, closingRank: t.closingRank })));
     const studentRank = examProfile.rank;
@@ -105,7 +117,7 @@ export class PredictionService {
       rationale: { trendingClosingRank, studentRank, confidenceLevel: confidence },
       computedAt: new Date(),
       expiresAt: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000), // 14-day TTL
-      modelVersion: 'v1.0',
+      modelVersion: 'v2.0',
     };
 
     await this.model.findOneAndUpdate(
@@ -135,7 +147,7 @@ export class PredictionService {
   async getShortlistPredictions(userId: string): Promise<PredictionResult[]> {
     // Excludes ROI-only cache docs (examCode: 'ROI', see getRoi()) — those
     // aren't shortlist entries and don't populate these fields.
-    const predictions = await this.model.find({ userId, examCode: { $ne: 'ROI' } }).sort({ probabilityPercent: -1 }).exec();
+    const predictions = await this.model.find({ userId, examCode: { $ne: 'ROI' }, modelVersion: 'v2.0' }).sort({ probabilityPercent: -1 }).exec();
     return predictions.map(p => ({
       probabilityBand: p.probabilityBand!, probabilityPercent: p.probabilityPercent!,
       rationale: p.rationale!, computedAt: p.computedAt,
@@ -151,7 +163,7 @@ export class PredictionService {
     const user = await this.userRepo.findById(userId);
     if (!user) throw new NotFoundException({ code: 'NOT_FOUND', message: 'Profile not found.' });
 
-    const predictions = await this.model.find({ userId, examCode: examCode.toUpperCase() }).exec();
+    const predictions = await this.model.find({ userId, examCode: examCode.toUpperCase(), modelVersion: 'v2.0' }).exec();
     if (predictions.length === 0) throw new DomainException('UNPROCESSABLE', 'No predictions available. Shortlist colleges first.', HttpStatus.UNPROCESSABLE_ENTITY);
 
     // Sort by composite score: probability + risk-appetite weighting
@@ -297,10 +309,10 @@ export class PredictionService {
     } else if (ratio <= 1.15) {
       band = 'Ambitious'; percent = 15 + ((1.15 - ratio) / 0.2) * 35;
     } else {
-      band = 'Reach'; percent = Math.max(2, 15 - (ratio - 1.15) * 30);
+      band = 'Reach'; percent = Math.max(0, 15 - (ratio - 1.15) * 30);
     }
 
-    percent = Math.round(Math.min(98, Math.max(2, percent)));
+    percent = Math.round(Math.min(98, Math.max(0, percent)));
 
     const confidence = dataPoints >= 3 ? 'high' : dataPoints >= 2 ? 'medium' : 'low';
 

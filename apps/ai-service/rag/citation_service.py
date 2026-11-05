@@ -30,6 +30,8 @@ def build_citations(answer_text: str, retrieved_items: List[RetrievedItem]) -> L
                 source_id=item.source_id,
                 title=item.title,
                 snippet=snippet,
+                page_number=item.page_number,
+                page_range=item.page_range,
             )
         )
     return citations

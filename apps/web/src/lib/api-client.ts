@@ -21,9 +21,9 @@ export class ApiError extends Error {
 
 async function request<T>(
   path: string,
-  options: RequestInit & { token?: string | null } = {},
+  options: RequestInit & { token?: string | null; reauthToken?: string | null } = {},
 ): Promise<T> {
-  const { token, headers, body, ...rest } = options;
+  const { token, reauthToken, headers, body, ...rest } = options;
   const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
 
   const res = await fetch(`/api/v1${path}`, {
@@ -32,6 +32,7 @@ async function request<T>(
     headers: {
       ...(!isFormData && body ? { 'Content-Type': 'application/json' } : {}),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(reauthToken ? { 'x-reauth-token': reauthToken } : {}),
       ...headers,
     },
   });
@@ -52,14 +53,14 @@ async function request<T>(
 }
 
 export const apiClient = {
-  get: <T>(path: string, token?: string | null) => request<T>(path, { method: 'GET', token }),
-  post: <T>(path: string, body?: unknown, token?: string | null) =>
-    request<T>(path, { method: 'POST', body: body !== undefined ? JSON.stringify(body) : undefined, token }),
-  patch: <T>(path: string, body?: unknown, token?: string | null) =>
-    request<T>(path, { method: 'PATCH', body: body !== undefined ? JSON.stringify(body) : undefined, token }),
+  get: <T>(path: string, token?: string | null, signal?: AbortSignal) => request<T>(path, { method: 'GET', token, signal }),
+  post: <T>(path: string, body?: unknown, token?: string | null, reauthToken?: string | null, signal?: AbortSignal) =>
+    request<T>(path, { method: 'POST', body: body !== undefined ? JSON.stringify(body) : undefined, token, reauthToken, signal }),
+  patch: <T>(path: string, body?: unknown, token?: string | null, reauthToken?: string | null) =>
+    request<T>(path, { method: 'PATCH', body: body !== undefined ? JSON.stringify(body) : undefined, token, reauthToken }),
   put: <T>(path: string, body?: unknown, token?: string | null) =>
     request<T>(path, { method: 'PUT', body: body !== undefined ? JSON.stringify(body) : undefined, token }),
-  del: <T>(path: string, token?: string | null) => request<T>(path, { method: 'DELETE', token }),
+  del: <T>(path: string, token?: string | null, reauthToken?: string | null) => request<T>(path, { method: 'DELETE', token, reauthToken }),
   postForm: <T>(path: string, form: FormData, token?: string | null) =>
     request<T>(path, { method: 'POST', body: form, token }),
 };

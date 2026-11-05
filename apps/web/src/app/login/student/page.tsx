@@ -156,7 +156,7 @@ export default function StudentLoginPage() {
             <OAuthButtons onGoogleCredential={handleGoogleCredential} disabled={isLoading} label="Continue with" />
 
             <p className="auth-footer-note">
-              Don't have an account? <Link href="/register" className="auth-link">Create one</Link>
+              Don&apos;t have an account? <Link href="/register" className="auth-link">Create one</Link>
             </p>
 
             <p className="auth-footer-note">

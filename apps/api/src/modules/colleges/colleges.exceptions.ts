@@ -7,6 +7,9 @@ export class CollegeNotFoundException extends DomainException {
 export class CollegeAlreadyExistsException extends DomainException {
   constructor() { super('CONFLICT', 'A college with this name already exists in this state.', HttpStatus.CONFLICT); }
 }
+export class DuplicateCollegeCodeException extends DomainException {
+  constructor(code: string) { super('CONFLICT', `College code "${code}" already exists.`, HttpStatus.CONFLICT); }
+}
 export class UnsupportedStateException extends DomainException {
   constructor(state: string) { super('UNPROCESSABLE', `"${state}" is outside the platform's current scope. Only Karnataka colleges are supported.`, HttpStatus.UNPROCESSABLE_ENTITY); }
 }
@@ -30,4 +33,10 @@ export class PlacementYearNotFoundException extends DomainException {
 }
 export class InvalidPlacementYearException extends DomainException {
   constructor() { super('UNPROCESSABLE', 'Placement year must be in the past.', HttpStatus.UNPROCESSABLE_ENTITY); }
+}
+export class ImageNotFoundException extends DomainException {
+  constructor() { super('NOT_FOUND', 'Image not found at this college.', HttpStatus.NOT_FOUND); }
+}
+export class DuplicateImageException extends DomainException {
+  constructor() { super('CONFLICT', 'This image URL is already in the gallery.', HttpStatus.CONFLICT); }
 }

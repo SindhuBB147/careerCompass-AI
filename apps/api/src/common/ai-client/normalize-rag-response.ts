@@ -6,6 +6,8 @@ export interface NormalizedCitation {
   sourceId: string;
   title: string;
   snippet: string;
+  page?: number | null;
+  pageRange?: string | null;
 }
 
 export interface NormalizedRagResponse {
@@ -34,6 +36,7 @@ export interface NormalizedRagResponse {
 export function normalizeRagResponse(rag: RagQueryResponse & { answer?: string }): NormalizedRagResponse {
   const sourcesCited: NormalizedCitation[] = (rag.sources_cited ?? []).map(s => ({
     tag: s.tag, sourceType: s.source_type, sourceId: s.source_id, title: s.title, snippet: s.snippet,
+    page: s.page_number ?? null, pageRange: s.page_range ?? null,
   }));
 
   return {

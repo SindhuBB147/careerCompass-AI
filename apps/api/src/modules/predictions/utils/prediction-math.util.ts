@@ -43,9 +43,9 @@ export function probabilityPercentFromRatio(ratio: number): number {
   else if (ratio <= 0.8) percent = 70 + ((0.8 - ratio) / 0.25) * 20;
   else if (ratio <= 1.0) percent = 40 + ((1.0 - ratio) / 0.2) * 30;
   else if (ratio <= 1.25) percent = 10 + ((1.25 - ratio) / 0.25) * 30;
-  else percent = Math.max(1, 10 - (ratio - 1.25) * 15);
+  else percent = 10 - (ratio - 1.25) * 15; // allow lower percentages
 
-  return Math.round(Math.min(99, Math.max(1, percent)));
+  return Math.round(Math.min(99, Math.max(0, percent)));
 }
 
 export function bandFromPercent(percent: number): ProbabilityBand5 {

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Inject, forwardRef } from '@nestjs/common';
 import { CutoffService } from '../../cutoffs/cutoff.service';
 import { CollegeRepository } from '../../colleges/repositories/college.repository';
 import { UserRepository } from '../../users/repositories/user.repository';
@@ -31,7 +31,7 @@ export class WishlistAdmissionTrackingService {
     private readonly savedCollegeRepo: SavedCollegeRepository,
     private readonly collegeRepo: CollegeRepository,
     private readonly userRepo: UserRepository,
-    private readonly cutoffService: CutoffService,
+    @Inject(forwardRef(() => CutoffService)) private readonly cutoffService: CutoffService,
   ) {}
 
   /** Real per-round choice-filling/cutoff-release/reporting timeline for the

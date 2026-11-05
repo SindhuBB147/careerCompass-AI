@@ -26,7 +26,7 @@ export function AnalyticsView({ analytics }: { analytics: RoadmapAnalytics }) {
       {analytics.missedCount > 0 && (
         <div className="card-editorial" style={{ borderColor: '#C0392B', padding: '20px' }}>
           <strong style={{ color: '#C0392B' }}>{analytics.missedCount} milestone{analytics.missedCount === 1 ? ' is' : 's are'} past its estimated timeline.</strong>
-          <p className="text-body" style={{ fontSize: '14px', margin: '4px 0 0' }}>That's fine — roadmaps are guides, not deadlines. Revisit the Timeline or Checklist view to re-prioritize.</p>
+          <p className="text-body" style={{ fontSize: '14px', margin: '4px 0 0' }}>That&apos;s fine — roadmaps are guides, not deadlines. Revisit the Timeline or Checklist view to re-prioritize.</p>
         </div>
       )}
 

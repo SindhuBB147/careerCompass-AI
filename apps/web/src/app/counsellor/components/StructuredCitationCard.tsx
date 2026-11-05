@@ -22,11 +22,13 @@ export function StructuredCitationCard({ citation }: { citation: Citation }) {
   const meta = SOURCE_META[citation.sourceType];
   if (!meta) return null;
   const Icon = meta.icon;
+  const pageLabel = citation.page ? `p. ${citation.page}` : citation.pageRange ? `pp. ${citation.pageRange}` : null;
 
   return (
     <div className="card-editorial chat-result-card chat-citation-card">
       <span className="chat-citation-eyebrow">
-        <Icon size={13} aria-hidden="true" /> {meta.label}
+        <Icon size={13} aria-hidden="true" style={{ flexShrink: 0 }} /> {meta.label}
+        {pageLabel && <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}> · {pageLabel}</span>}
       </span>
       <strong style={{ fontSize: '14px' }}>{citation.title}</strong>
       <span style={{ fontSize: '13px', color: 'var(--text-secondary)' }}>{citation.snippet}</span>

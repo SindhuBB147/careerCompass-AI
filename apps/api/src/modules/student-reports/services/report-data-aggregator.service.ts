@@ -190,7 +190,7 @@ export class ReportDataAggregatorService {
     const user = await this.requireUser(userId);
 
     const roadmap = await this.roadmapGeneratorService.getActive(userId);
-    if (!roadmap) {
+    if (!roadmap || !roadmap.careerName) {
       throw new DomainException('UNPROCESSABLE', 'Generate a career roadmap before generating this report.', HttpStatus.UNPROCESSABLE_ENTITY);
     }
 
@@ -250,13 +250,13 @@ export class ReportDataAggregatorService {
     const user = await this.requireUser(userId);
 
     const wishlist = await this.wishlistService.getWishlist(userId, {} as any);
-    if (wishlist.colleges.length === 0) {
+    if (wishlist.colleges.length === 0 || !wishlist.colleges[0].college) {
       throw new DomainException('UNPROCESSABLE', 'Save at least one college to your wishlist before generating this report.', HttpStatus.UNPROCESSABLE_ENTITY);
     }
 
     const listNameById = new Map(wishlist.lists.map(l => [l.id, l.name]));
     const rows = wishlist.colleges.map(c => ({
-      collegeName: c.college.name,
+      collegeName: c.college?.name ?? 'Unknown',
       listNames: c.listIds.map(id => listNameById.get(id)).filter((n): n is string => !!n),
       status: c.status,
       admissionProbability: c.enrichment?.admissionProbability ?? null,

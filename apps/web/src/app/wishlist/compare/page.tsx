@@ -84,7 +84,12 @@ function WishlistCompareContent() {
     { label: 'Scholarships', render: (e: ComparedCollege) => (e.enrichment.scholarshipEligible ? `Eligible for ${e.enrichment.scholarshipCount}` : 'None matched') },
     { label: 'Best Cutoff Rank', render: (e: ComparedCollege) => (bestCutoff(e.college) ? `#${bestCutoff(e.college)}` : 'N/A') },
     { label: 'Hostel', render: (e: ComparedCollege) => (e.college.hostelInfo?.boysHostel || e.college.hostelInfo?.girlsHostel ? 'Available' : 'Not Available') },
-    { label: 'Infrastructure', render: (e: ComparedCollege) => `${e.college.campusSizeAcres} Acres, ${e.college.facultyCount} Faculty` },
+    { label: 'Infrastructure', render: (e: ComparedCollege) => {
+      const parts = [];
+      if (e.college.campusSizeAcres != null) parts.push(`${e.college.campusSizeAcres} Acres`);
+      if (e.college.facultyCount != null) parts.push(`${e.college.facultyCount} Faculty`);
+      return parts.length ? parts.join(', ') : 'Not publicly disclosed';
+    } },
     { label: 'Facilities', render: (e: ComparedCollege) => e.college.hostelInfo?.amenities?.join(', ') || '—' },
   ], []);
 

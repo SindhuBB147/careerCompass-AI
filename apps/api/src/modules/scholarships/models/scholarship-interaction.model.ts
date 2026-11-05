@@ -19,7 +19,7 @@ export type ScholarshipInteractionAction = typeof SCHOLARSHIP_INTERACTION_ACTION
 export class ScholarshipInteraction {
   @Prop({ required: true }) userId: string;
   @Prop({ required: true }) scholarshipId: string;
-  @Prop({ enum: SCHOLARSHIP_INTERACTION_ACTIONS, required: true }) action: ScholarshipInteractionAction;
+  @Prop({ type: String, enum: SCHOLARSHIP_INTERACTION_ACTIONS, required: true }) action: ScholarshipInteractionAction;
   @Prop({ type: Object, default: {} }) metadata: Record<string, unknown>;
 }
 

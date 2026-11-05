@@ -1,4 +1,3 @@
-import { MongoMemoryServer } from 'mongodb-memory-server';
 import mongoose, { Connection, Model } from 'mongoose';
 import { RecentlyViewedService } from '../../src/modules/wishlist/services/recently-viewed.service';
 import { RecentlyViewedRepository } from '../../src/modules/wishlist/repositories/recently-viewed.repository';
@@ -10,7 +9,7 @@ import { CollegeRepository } from '../../src/modules/colleges/repositories/colle
 jest.setTimeout(60_000);
 
 describe('RecentlyViewedService', () => {
-  let mongod: MongoMemoryServer;
+
   let connection: Connection;
   let rvModel: Model<RecentlyViewedCollegeDocument>;
   let collegeModel: Model<CollegeDocument>;
@@ -19,8 +18,7 @@ describe('RecentlyViewedService', () => {
   let ids: string[];
 
   beforeAll(async () => {
-    mongod = await MongoMemoryServer.create();
-    connection = (await mongoose.connect(mongod.getUri())).connection;
+    connection = (await mongoose.connect(process.env.MONGO_URI!)).connection;
     rvModel = connection.model(RecentlyViewedCollege.name, RecentlyViewedCollegeSchema) as unknown as Model<RecentlyViewedCollegeDocument>;
     collegeModel = connection.model(College.name, CollegeSchema) as unknown as Model<CollegeDocument>;
     auditModel = connection.model(AuditLog.name, AuditLogSchema) as unknown as Model<AuditLogDocument>;
@@ -34,8 +32,7 @@ describe('RecentlyViewedService', () => {
   });
 
   afterAll(async () => {
-    await mongoose.disconnect();
-    await mongod.stop();
+    if (connection) await mongoose.disconnect();
   });
 
   beforeEach(async () => {

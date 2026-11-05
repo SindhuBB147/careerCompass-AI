@@ -61,7 +61,10 @@ export default function AuditLogsPage() {
           <select className="input-editorial" style={{ width: 'auto', padding: '9px 14px', fontSize: '13px' }} value={targetCollection} onChange={e => setTargetCollection(e.target.value)}>
             <option value="">All Collections</option>
             <option value="colleges">Colleges</option>
+            <option value="cutoffs">Cutoffs</option>
             <option value="adminusers">Admin Users</option>
+            <option value="notifications">Notifications</option>
+            <option value="wishlist">Wishlist</option>
           </select>
         }
         page={page}

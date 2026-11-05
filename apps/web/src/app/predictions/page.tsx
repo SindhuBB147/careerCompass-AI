@@ -1,170 +1,221 @@
 'use client';
-import { useEffect, useState } from 'react';
+
+import { useEffect, useRef, useState } from 'react';
 import { apiClient, ApiError } from '../../lib/api-client';
+import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { PredictorForm } from './components/PredictorForm';
+import { LocationPreferences } from './components/LocationPreferences';
 import { ResultCard } from './components/ResultCard';
-import { FiltersPanel } from './components/FiltersPanel';
+import { FiltersPanel, type PredictionSortOption } from './components/FiltersPanel';
 import { InsightsPanel } from './components/InsightsPanel';
 import { CompareDrawer } from './components/CompareDrawer';
 import type { PredictCollegesRequest, PredictCollegesResponse, PredictorFilters, RankedCollegeResult } from './types';
+import { ReportDownloadButton } from '../../components/ui/ReportDownloadButton';
+import type { ExamCode } from './constants';
+import { KCET_ENGINEERING_COURSES, COMEDK_COURSES, NEET_COURSES } from './constants';
+import { describeEmptyResults } from './zero-results';
+import styles from './prediction.module.css';
 
 const MAX_COMPARE = 4;
+const compareKey = (result: RankedCollegeResult) => result.collegeId;
+const coursesForExam = (exam: ExamCode) => exam === 'KCET' ? KCET_ENGINEERING_COURSES : exam === 'COMEDK' ? COMEDK_COURSES : NEET_COURSES;
+
+function pageItems(current: number, total: number): Array<number | 'ellipsis'> {
+  if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
+  const pages = new Set([1, total, current, current - 1, current + 1]);
+  const visible = Array.from(pages).filter(page => page >= 1 && page <= total).sort((a, b) => a - b);
+  return visible.flatMap((page, index) => index > 0 && page - visible[index - 1] > 1
+    ? ['ellipsis' as const, page]
+    : [page]);
+}
 
 export default function PredictionsPage() {
   const [baseRequest, setBaseRequest] = useState<PredictCollegesRequest | null>(null);
+  const [selectedExam, setSelectedExam] = useState<ExamCode>('KCET');
   const [filters, setFilters] = useState<PredictorFilters>({});
-  const [sortBy, setSortBy] = useState<'nirf' | 'probability'>('nirf');
+  const [sortBy, setSortBy] = useState<PredictionSortOption>('rank_fit');
   const [page, setPage] = useState(1);
-
+  const [retryToken, setRetryToken] = useState(0);
   const [response, setResponse] = useState<PredictCollegesResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
   const [compareIds, setCompareIds] = useState<string[]>([]);
   const [showCompare, setShowCompare] = useState(false);
+  const requestSequenceRef = useRef(0);
+  const debouncedFilters = useDebouncedValue(filters, 450);
+  const filtersPending = JSON.stringify(filters) !== JSON.stringify(debouncedFilters);
+  const hasTooShortTextFilter = Boolean(filters.search?.trim() && filters.search.trim().length < 2);
+  const examChangePending = Boolean(baseRequest && selectedExam !== baseRequest.examCode);
 
   useEffect(() => {
     if (!baseRequest) return;
+    if (hasTooShortTextFilter) {
+      setLoading(false);
+      setError(null);
+      setResponse(null);
+      return;
+    }
+    if (filtersPending) {
+      setLoading(true);
+      setError(null);
+      return;
+    }
+
+    const controller = new AbortController();
+    const sequence = ++requestSequenceRef.current;
     setLoading(true);
     setError(null);
-
     apiClient.post<PredictCollegesResponse>('/predictions/colleges', {
       ...baseRequest,
-      filters: Object.keys(filters).length > 0 ? filters : undefined,
+      filters: Object.keys(debouncedFilters).length ? debouncedFilters : undefined,
       sortBy,
       page,
-      limit: 10,
-    })
-      .then(setResponse)
+      limit: 4,
+    }, undefined, undefined, controller.signal)
+      .then(result => {
+        if (!controller.signal.aborted && sequence === requestSequenceRef.current) setResponse(result);
+      })
       .catch(err => {
+        if (controller.signal.aborted || sequence !== requestSequenceRef.current) return;
         setResponse(null);
         setError(err instanceof ApiError ? err.message : 'Something went wrong computing your predictions. Please try again.');
       })
-      .finally(() => setLoading(false));
+      .finally(() => {
+        if (!controller.signal.aborted && sequence === requestSequenceRef.current) setLoading(false);
+      });
+    return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [baseRequest, filters, sortBy, page]);
+  }, [baseRequest, debouncedFilters, filtersPending, hasTooShortTextFilter, sortBy, page, retryToken]);
+
+  const handleExamChange = (exam: ExamCode) => {
+    setPage(1);
+    setSelectedExam(exam);
+    const allowedCourses = coursesForExam(exam);
+    setFilters(current => {
+      if (!current.course || allowedCourses.includes(current.course)) return current;
+      const next = { ...current };
+      delete next.course;
+      return next;
+    });
+  };
 
   const handlePredict = (request: PredictCollegesRequest) => {
     setPage(1);
+    setSelectedExam(request.examCode);
+    setLoading(true);
+    setError(null);
+    // Keep the previous response in memory during the request. The results
+    // area shows its loading state while the fixed page grid stays in place.
     setBaseRequest(request);
   };
 
-  const toggleCompare = (collegeId: string) => {
-    setCompareIds(prev =>
-      prev.includes(collegeId) ? prev.filter(id => id !== collegeId) : prev.length < MAX_COMPARE ? [...prev, collegeId] : prev,
-    );
+  const updateFilters = (next: PredictorFilters) => {
+    setPage(1);
+    if (baseRequest) setLoading(true);
+    setFilters(next);
   };
 
-  const compareResults: RankedCollegeResult[] = (response?.results ?? []).filter(r => compareIds.includes(r.collegeId));
+  const updateSort = (next: PredictionSortOption) => {
+    setPage(1);
+    if (baseRequest) setLoading(true);
+    setSortBy(next);
+  };
+
+  const updatePage = (next: number) => {
+    if (baseRequest) setLoading(true);
+    setPage(next);
+  };
+
+  const toggleCompare = (collegeId: string) => {
+    setCompareIds(previous => previous.includes(collegeId)
+      ? previous.filter(id => id !== collegeId)
+      : previous.length < MAX_COMPARE ? [...previous, collegeId] : previous);
+  };
+
+  const compareResults = (response?.results ?? []).filter(result => compareIds.includes(compareKey(result)));
+  const displayResults = response?.results ?? [];
+  const selectedLocation = filters.district || 'All districts';
 
   return (
-    <div className="section-padding container-editorial" style={{ display: 'flex', flexDirection: 'column', gap: '48px' }}>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', borderBottom: '1px solid var(--border-color)', paddingBottom: '32px' }}>
-        <span style={{ fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.15em', color: 'var(--accent-blue)', fontWeight: 600 }}>
-          KCET · COMEDK · NEET Analytics
-        </span>
-        <h1 className="text-section-title font-serif">Admission Probability Predictor</h1>
-        <p className="text-body" style={{ maxWidth: '720px' }}>
-          Calculate your admission chances across Karnataka's engineering, medical, and professional colleges using
-          trend-weighted multi-year closing rank modeling — ranked by NIRF, then by your admission probability.
-        </p>
-      </div>
-
-      <div style={{ display: 'grid', gridTemplateColumns: response ? '340px 1fr' : '1fr 1fr', gap: '32px', alignItems: 'start' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
-          <PredictorForm onSubmit={handlePredict} loading={loading} />
-          {response && (
-            <FiltersPanel filters={filters} onChange={f => { setPage(1); setFilters(f); }} sortBy={sortBy} onSortByChange={s => { setPage(1); setSortBy(s); }} />
-          )}
+    <main className={`section-padding container-editorial ${styles.pageRoot}`} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
+      <header className={styles.pageHeader} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', borderBottom: '1px solid var(--border-color)', paddingBottom: '12px' }}>
+        <div style={{ minWidth: 0 }}>
+          <span style={{ fontSize: '12px', textTransform: 'uppercase', letterSpacing: '0.12em', color: 'var(--accent-blue)', fontWeight: 600 }}>KCET · COMEDK · NEET</span>
+          <h1 className="text-section-title font-serif" style={{ margin: '4px 0', fontSize: 'clamp(24px, 4cqi, 34px)' }}>College Prediction</h1>
+          <p className="text-body" style={{ maxWidth: '640px', margin: 0, fontSize: '14px' }}>Compare your rank with verified historical counselling data.</p>
         </div>
+        <ReportDownloadButton reportType="admission_prediction" tooltip="Download Report" size="md" />
+      </header>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-          {!response && !loading && !error && (
-            <div className="card-editorial" style={{ padding: '64px', textAlign: 'center', color: 'var(--text-muted)', display: 'flex', flexDirection: 'column', gap: '12px', alignItems: 'center' }}>
-              <div style={{ fontSize: '48px' }}>🎯</div>
-              <h3 className="font-serif" style={{ fontSize: '22px', color: 'var(--text-primary)', margin: 0 }}>Ready to Predict</h3>
-              <p className="text-body" style={{ fontSize: '15px', maxWidth: '360px', margin: 0 }}>
-                Select your exam and enter your details on the left to compute real-time, college-ranked probability estimates.
-              </p>
-            </div>
-          )}
+      <div className={styles.mainGrid}>
+        <section className={styles.studentColumn} aria-label="Student and location preferences">
+          <PredictorForm onSubmit={handlePredict} onExamChange={handleExamChange} />
+          <LocationPreferences filters={filters} onChange={updateFilters} />
+          <div className={styles.formActions}>
+            <button type="submit" form="prediction-student-form" className="btn-editorial-primary" disabled={loading} style={{ width: '100%' }}>
+              {loading ? 'Finding colleges…' : 'Find Colleges →'}
+            </button>
+          </div>
+        </section>
 
-          {error && (
-            <div className="card-editorial" style={{ padding: '24px', color: '#B3261E' }}>{error}</div>
-          )}
+        <section className={styles.resultsColumn} aria-label="College search and results">
+          <FiltersPanel
+            examCode={selectedExam}
+            preferredCourseSelections={baseRequest?.courseSelections ?? []}
+            filters={filters}
+            onChange={updateFilters}
+            sortBy={sortBy}
+            onSortByChange={updateSort}
+          />
 
-          {loading && (
-            <div className="card-editorial" style={{ padding: '48px', textAlign: 'center', color: 'var(--text-muted)' }}>
-              Calculating your admission probabilities…
-            </div>
-          )}
+          {!baseRequest && !loading && <div className="card-editorial" style={{ padding: '18px', color: 'var(--text-muted)', fontSize: '13px' }}>
+            Enter your student details and select <strong>Find Colleges</strong> to view supported results.
+          </div>}
 
-          {response && !loading && (
-            <>
-              <InsightsPanel insights={response.insights} />
+          {hasTooShortTextFilter && baseRequest && <div role="status" className="card-editorial" style={{ padding: '14px', color: 'var(--text-muted)', fontSize: '13px' }}>Enter at least 2 characters to search.</div>}
 
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <span style={{ fontSize: '14px', color: 'var(--text-muted)' }}>
-                  {response.totalResults} college{response.totalResults === 1 ? '' : 's'} matched
-                </span>
-                {compareIds.length > 0 && (
-                  <button onClick={() => setShowCompare(true)} className="btn-editorial-secondary" style={{ padding: '8px 20px', fontSize: '13px' }}>
-                    Compare ({compareIds.length}) →
-                  </button>
-                )}
+          {examChangePending && !loading && <div role="status" className="card-editorial" style={{ padding: '14px', color: 'var(--text-muted)', fontSize: '13px' }}>Update the exam details and choose Find Colleges to view {selectedExam} results.</div>}
+
+          {loading && <div className="card-editorial" role="status" aria-live="polite" style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
+            Finding colleges using the selected examination and filters…
+          </div>}
+
+          {error && <div className="card-editorial" role="alert" style={{ padding: '16px', color: '#B3261E' }}>{error}</div>}
+
+          {response && !loading && !hasTooShortTextFilter && !examChangePending && <>
+            <div className={styles.resultsSummary} aria-live="polite">
+              <div>
+                <strong>{response.totalResults} college{response.totalResults === 1 ? '' : 's'}</strong>
+                <span> · {baseRequest?.examCode ?? selectedExam} · {selectedLocation} · {baseRequest?.category ?? 'All categories'}</span>
               </div>
+              {compareIds.length > 0 && <button type="button" onClick={() => setShowCompare(true)} className="btn-editorial-secondary" style={{ padding: '7px 12px', fontSize: '12px' }}>Compare ({compareIds.length})</button>}
+            </div>
+            {response.insights.length > 0 && <InsightsPanel insights={response.insights} />}
+            {displayResults.length === 0 ? <div className="card-editorial" style={{ padding: '18px', display: 'grid', gap: '10px' }}>
+              <h2 className="font-serif" style={{ fontSize: '17px', margin: 0 }}>No matching colleges</h2>
+              <p style={{ fontSize: '13px', lineHeight: 1.5, margin: 0, color: 'var(--text-muted)' }}>{describeEmptyResults(baseRequest?.examCode ?? selectedExam, baseRequest!, filters, response.filterDiagnostics)}</p>
+              {(filters.district || filters.course || Object.keys(filters).length > 0) && <div className={styles.filterTools}>
+                {filters.district && <button type="button" onClick={() => setFilters(current => { const next = { ...current }; delete next.district; return next; })} className="btn-editorial-secondary" style={{ padding: '6px 10px', fontSize: '12px' }}>Clear district</button>}
+                {filters.course && <button type="button" onClick={() => setFilters(current => { const next = { ...current }; delete next.course; return next; })} className="btn-editorial-secondary" style={{ padding: '6px 10px', fontSize: '12px' }}>Clear course</button>}
+                <button type="button" onClick={() => { setFilters({}); setSortBy('rank_fit'); setPage(1); }} className="btn-editorial-secondary" style={{ padding: '6px 10px', fontSize: '12px' }}>Clear all filters</button>
+              </div>}
+            </div> : displayResults.map(result => <ResultCard key={result.collegeId} result={result} examCode={baseRequest?.examCode ?? 'KCET'} selected={compareIds.includes(result.collegeId)} onToggleCompare={toggleCompare} compareDisabled={compareIds.length >= MAX_COMPARE} />)}
 
-              {response.results.length === 0 ? (
-                <div className="card-editorial" style={{ padding: '48px', textAlign: 'center', color: 'var(--text-muted)' }}>
-                  No colleges matched your selections. Try widening your course preferences or clearing filters.
-                </div>
-              ) : (
-                response.results.map(result => (
-                  <ResultCard
-                    key={`${result.collegeId}-${result.courseId}`}
-                    result={result}
-                    selected={compareIds.includes(result.collegeId)}
-                    onToggleCompare={toggleCompare}
-                    compareDisabled={compareIds.length >= MAX_COMPARE}
-                  />
-                ))
-              )}
-
-              {response.totalPages > 1 && (
-                <div style={{ display: 'flex', justifyContent: 'center', gap: '12px', paddingTop: '12px' }}>
-                  <button
-                    onClick={() => setPage(p => Math.max(1, p - 1))}
-                    disabled={page <= 1}
-                    className="btn-editorial-secondary"
-                    style={{ padding: '8px 20px', fontSize: '13px', opacity: page <= 1 ? 0.5 : 1 }}
-                  >
-                    ← Previous
-                  </button>
-                  <span style={{ alignSelf: 'center', fontSize: '13px', color: 'var(--text-muted)' }}>
-                    Page {response.page} of {response.totalPages}
-                  </span>
-                  <button
-                    onClick={() => setPage(p => Math.min(response.totalPages, p + 1))}
-                    disabled={page >= response.totalPages}
-                    className="btn-editorial-secondary"
-                    style={{ padding: '8px 20px', fontSize: '13px', opacity: page >= response.totalPages ? 0.5 : 1 }}
-                  >
-                    Next →
-                  </button>
-                </div>
-              )}
-            </>
-          )}
-        </div>
+            {response.totalPages > 1 && <nav aria-label="Prediction results pages" className={styles.pagination}>
+              <button type="button" onClick={() => updatePage(Math.max(1, page - 1))} disabled={page <= 1} className="btn-editorial-secondary">← Previous</button>
+              <div className={styles.pageNumbers}>
+                {pageItems(response.page, response.totalPages).map((item, index) => item === 'ellipsis'
+                  ? <span key={`ellipsis-${index}`} aria-hidden="true">…</span>
+                  : <button key={item} type="button" onClick={() => updatePage(item)} aria-label={`Page ${item}`} aria-current={item === response.page ? 'page' : undefined} className={item === response.page ? styles.currentPage : styles.pageNumber}>{item}</button>)}
+              </div>
+              <button type="button" onClick={() => updatePage(Math.min(response.totalPages, page + 1))} disabled={page >= response.totalPages} className="btn-editorial-secondary">Next →</button>
+              <span className={styles.paginationTotal}>{response.totalResults} colleges · {response.totalPages} pages</span>
+            </nav>}
+          </>}
+        </section>
       </div>
 
-      {showCompare && (
-        <CompareDrawer
-          selected={compareResults}
-          onClose={() => setShowCompare(false)}
-          onRemove={id => setCompareIds(prev => prev.filter(c => c !== id))}
-        />
-      )}
-    </div>
+      {showCompare && <CompareDrawer selected={compareResults} onClose={() => setShowCompare(false)} onRemove={id => setCompareIds(previous => previous.filter(collegeId => collegeId !== id))} />}
+    </main>
   );
 }

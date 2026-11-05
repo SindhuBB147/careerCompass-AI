@@ -11,6 +11,18 @@ export class UserRepository {
   findByPhone(phone: string) { return this.model.findOne({ phone }).exec(); }
   findByEmail(email: string) { return this.model.findOne({ email: email.toLowerCase() }).exec(); }
 
+  /** Bulk lookup for joining student identity onto records that only store a userId (e.g. admin wishlist views). */
+  findByIds(ids: string[]) {
+    const validIds = ids.filter(id => id.match(/^[0-9a-fA-F]{24}$/));
+    return this.model.find({ _id: { $in: validIds } }).exec();
+  }
+
+  /** Case-insensitive name/email search for admin lookups (wishlist/saved-colleges search-by-student). */
+  searchByNameOrEmail(q: string) {
+    const re = new RegExp(q, 'i');
+    return this.model.find({ $or: [{ fullName: re }, { email: re }] }).select('_id fullName email').limit(50).exec();
+  }
+
   findByLinkedAccount(provider: LinkedAccountProvider, providerId: string) {
     return this.model.findOne({ linkedAccounts: { $elemMatch: { provider, providerId } } }).exec();
   }

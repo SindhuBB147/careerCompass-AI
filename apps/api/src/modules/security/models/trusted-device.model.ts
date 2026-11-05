@@ -14,7 +14,7 @@ export type TrustedDeviceDocument = TrustedDevice & Document;
 @Schema({ timestamps: true })
 export class TrustedDevice {
   @Prop({ required: true, index: true }) userId: string;
-  @Prop({ required: true, enum: ['student', 'admin'] }) actorType: SecurityActorType;
+  @Prop({ type: String, required: true, enum: ['student', 'admin'] }) actorType: SecurityActorType;
   @Prop({ required: true }) deviceId: string; // fingerprint hash of UA + IP octet-family
   @Prop() deviceName?: string; // user-editable label
   @Prop() browser?: string;

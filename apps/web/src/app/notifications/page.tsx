@@ -163,7 +163,7 @@ export default function NotificationsPage() {
             {loading && <p className="wizard-hint">Loading…</p>}
             {!loading && items.length === 0 && (
               <div className="notif-empty-state card-editorial">
-                <p style={{ fontSize: '17px', fontWeight: 500 }}>You're all caught up.</p>
+                <p style={{ fontSize: '17px', fontWeight: 500 }}>You&apos;re all caught up.</p>
                 <p className="text-body" style={{ fontSize: '14px' }}>Nothing here for this view.</p>
               </div>
             )}
@@ -217,7 +217,8 @@ function RemindersPanel({ accessToken }: { accessToken: string | null }) {
     finally { setLoading(false); }
   };
 
-  useEffect(() => { load(); /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, []);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { load(); }, []);
 
   const handleCreate = async (e: React.FormEvent) => {
     e.preventDefault();

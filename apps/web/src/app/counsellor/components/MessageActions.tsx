@@ -84,7 +84,7 @@ export function MessageActions({ message, index, sessionId, onFeedback, onRegene
         aria-label="Helpful"
         title="Helpful"
       >
-        <ThumbsUp size={14} fill={feedbackGiven === 'up' ? 'currentColor' : 'none'} />
+        <ThumbsUp size={14} fill={feedbackGiven === 'up' ? 'currentColor' : 'none'} style={{ flexShrink: 0 }} />
       </button>
       <button
         type="button"
@@ -96,19 +96,19 @@ export function MessageActions({ message, index, sessionId, onFeedback, onRegene
         aria-label="Not helpful"
         title="Not helpful"
       >
-        <ThumbsDown size={14} fill={feedbackGiven === 'down' && !reported ? 'currentColor' : 'none'} />
+        <ThumbsDown size={14} fill={feedbackGiven === 'down' && !reported ? 'currentColor' : 'none'} style={{ flexShrink: 0 }} />
       </button>
 
       <button type="button" onClick={handleCopy} className="chat-action-btn" aria-label="Copy response" title="Copy">
-        {copied ? <Check size={14} /> : <Copy size={14} />}
+        {copied ? <Check size={14} style={{ flexShrink: 0 }} /> : <Copy size={14} style={{ flexShrink: 0 }} />}
       </button>
 
       <button type="button" onClick={handleShare} className="chat-action-btn" aria-label="Share response" title="Share">
-        <Share2 size={14} />
+        <Share2 size={14} style={{ flexShrink: 0 }} />
       </button>
 
       <button type="button" onClick={handleDownload} className="chat-action-btn" aria-label="Download response as Markdown" title="Download">
-        <Download size={14} />
+        <Download size={14} style={{ flexShrink: 0 }} />
       </button>
 
       <button
@@ -120,7 +120,7 @@ export function MessageActions({ message, index, sessionId, onFeedback, onRegene
         aria-label={bookmarked ? 'Remove bookmark' : 'Bookmark this response'}
         title={bookmarked ? 'Bookmarked' : 'Bookmark'}
       >
-        <Bookmark size={14} fill={bookmarked ? 'currentColor' : 'none'} />
+        <Bookmark size={14} fill={bookmarked ? 'currentColor' : 'none'} style={{ flexShrink: 0 }} />
       </button>
 
       <button
@@ -130,7 +130,7 @@ export function MessageActions({ message, index, sessionId, onFeedback, onRegene
         aria-label="Regenerate response"
         title="Regenerate"
       >
-        <RotateCcw size={14} />
+        <RotateCcw size={14} style={{ flexShrink: 0 }} />
       </button>
 
       <div style={{ position: 'relative' }}>
@@ -145,7 +145,7 @@ export function MessageActions({ message, index, sessionId, onFeedback, onRegene
           aria-label={reported ? 'Reported' : 'Report response'}
           title={reported ? 'Reported' : 'Report'}
         >
-          <Flag size={14} fill={reported ? 'currentColor' : 'none'} />
+          <Flag size={14} fill={reported ? 'currentColor' : 'none'} style={{ flexShrink: 0 }} />
         </button>
         {reportOpen && (
           <div

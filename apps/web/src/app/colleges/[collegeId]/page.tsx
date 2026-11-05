@@ -8,6 +8,9 @@ import { wishlistApi } from '../../../lib/wishlist-api';
 import { useUserAuth } from '../../../contexts/UserAuthContext';
 import { readCompareIds, toggleCompareId } from '../../../lib/colleges-storage';
 import { CutoffTrendChart } from '../../../components/colleges/CutoffTrendChart';
+import { CollegeCutoffsSection } from '../../../components/colleges/CollegeCutoffsSection';
+import { SeatMatrixView } from '../../../components/colleges/SeatMatrixView';
+import { collegeImageSrc, onCollegeImageError } from '../../../lib/college-image';
 
 const CATEGORIES_BY_EXAM: Record<string, string[]> = {
   KCET: ['GM', 'SC', 'ST', 'Cat-1', '2A', '2B', '3A', '3B'],
@@ -22,6 +25,14 @@ const GENERIC_ADMISSION_DOCS = [
 
 function formatLakh(amount: number): string {
   return `₹${(amount / 100000).toFixed(2)} Lakh`;
+}
+
+function formatFee(amount: number | null | undefined): string {
+  return amount ? formatLakh(amount) : 'Not publicly disclosed';
+}
+
+function isDisclosed(value: string | null | undefined): value is string {
+  return !!value && value.trim().length > 0 && value.trim().toLowerCase() !== 'not publicly disclosed';
 }
 
 export default function CollegeDetailsPage() {
@@ -178,7 +189,7 @@ export default function CollegeDetailsPage() {
           <div className="colleges-empty-icon">🔍</div>
           <h3 className="font-serif colleges-empty-title">College Not Found</h3>
           <p className="text-body colleges-empty-desc">
-            We couldn't find a college matching "{collegeId}". It may have been removed or the link is incorrect.
+            We couldn&apos;t find a college matching &quot;{collegeId}&quot;. It may have been removed or the link is incorrect.
           </p>
           <Link href="/colleges" className="btn-editorial-primary">Back to Colleges</Link>
         </div>
@@ -187,8 +198,13 @@ export default function CollegeDetailsPage() {
   }
 
   const id = college.id || college._id;
-  const filteredGallery = activeGalleryTab === 'All' ? college.gallery : college.gallery.filter((g) => g.category === activeGalleryTab);
-  const galleryTabs = ['All', ...Array.from(new Set(college.gallery.map((g) => g.category)))];
+  // Only 'verified' images (or legacy entries predating the verification
+  // field) are shown on the public profile — 'needs_review'/'rejected'
+  // candidates stay admin-only until reviewed (see admin/colleges'
+  // ImagesManagerModal for the full, unfiltered gallery).
+  const verifiedGallery = college.gallery.filter((g) => !g.verificationStatus || g.verificationStatus === 'verified');
+  const filteredGallery = activeGalleryTab === 'All' ? verifiedGallery : verifiedGallery.filter((g) => g.category === activeGalleryTab);
+  const galleryTabs = ['All', ...Array.from(new Set(verifiedGallery.map((g) => g.category)))];
 
   return (
     <div className="section-padding container-editorial colleges-detail-page">
@@ -196,13 +212,19 @@ export default function CollegeDetailsPage() {
       {/* SECTION 1 — HERO */}
       <section className="card-editorial colleges-detail-hero">
         <div className="colleges-detail-hero-banner">
-          <img src={college.bannerImage} alt="" className="colleges-detail-hero-banner-img" />
+          <img
+            src={collegeImageSrc(college.bannerImage)}
+            onError={onCollegeImageError}
+            alt=""
+            decoding="async"
+            className="colleges-detail-hero-banner-img"
+          />
           <div className="colleges-detail-hero-banner-overlay" />
         </div>
 
         <div className="colleges-detail-hero-content">
           <div className="colleges-detail-hero-identity">
-            <img src={college.logo} alt={`${college.name} logo`} className="colleges-detail-hero-logo" />
+            {college.logo && <img src={college.logo} alt={`${college.name} logo`} className="colleges-detail-hero-logo" />}
             <div>
               <div className="colleges-detail-hero-badges">
                 {college.accreditation?.nirfRank && <span className="colleges-badge colleges-badge-dark">NIRF #{college.accreditation.nirfRank}</span>}
@@ -211,8 +233,12 @@ export default function CollegeDetailsPage() {
               </div>
               <h1 className="font-serif colleges-detail-hero-title">{college.name}</h1>
               <p className="colleges-detail-hero-meta">
-                📍 {college.city}{college.district ? `, ${college.district}` : ''}, {college.state} • Estd {college.establishedYear}
-                {college.aicteApproved && ' • AICTE Approved'} • ★ {college.rating} ({college.reviewsCount} Reviews)
+                📍 {college.city}{college.district ? `, ${college.district}` : ''}, {college.state}
+                {college.establishedYear ? ` • Estd ${college.establishedYear}` : ''}
+                {college.aicteApproved && ' • AICTE Approved'}
+                {college.rating != null ? ` • ★ ${college.rating} (${college.reviewsCount ?? 0} Reviews)` : ''}
+                {college.collegeId && ` • ID: ${college.collegeId}`}
+                {college.affiliatedUniversity && isDisclosed(college.affiliatedUniversity) && ` • ${college.affiliatedUniversity}`}
               </p>
             </div>
           </div>
@@ -250,11 +276,47 @@ export default function CollegeDetailsPage() {
         </div>
       </section>
 
+      {/* DATA VERIFIED TRUST INDICATOR */}
+      {college.metadata && (
+        <div className="colleges-badge-row" style={{ marginTop: '0.5rem' }}>
+          {college.metadata.dataVerified ? (
+            <span className="badge-editorial">✓ Data Verified{college.metadata.lastVerified ? ` • ${new Date(college.metadata.lastVerified).toLocaleDateString('en-IN', { year: 'numeric', month: 'short', day: 'numeric' })}` : ''}</span>
+          ) : (
+            <span className="colleges-badge colleges-badge-light">Unverified Data</span>
+          )}
+          {college.metadata.dataSources?.length > 0 && (
+            <details className="colleges-contact-label" style={{ display: 'inline-block' }}>
+              <summary style={{ cursor: 'pointer' }}>Sources</summary>
+              <span className="text-body">{college.metadata.dataSources.length} reference{college.metadata.dataSources.length === 1 ? '' : 's'} on file</span>
+            </details>
+          )}
+        </div>
+      )}
+
       {/* SECTION 2 — ABOUT & HIGHLIGHTS */}
       <section className="colleges-two-col">
         <div className="card-editorial colleges-section-block">
           <h2 className="font-serif colleges-section-title">🏛️ About {college.name}</h2>
-          <p className="text-body">{college.description}</p>
+          <p className="text-body">{isDisclosed(college.about?.summary) ? college.about!.summary : college.description}</p>
+
+          {isDisclosed(college.about?.history) && (
+            <div>
+              <h4 className="colleges-subheading">History</h4>
+              <p className="text-body">{college.about!.history}</p>
+            </div>
+          )}
+          {isDisclosed(college.about?.vision) && (
+            <div>
+              <h4 className="colleges-subheading">Vision</h4>
+              <p className="text-body">{college.about!.vision}</p>
+            </div>
+          )}
+          {isDisclosed(college.about?.mission) && (
+            <div>
+              <h4 className="colleges-subheading">Mission</h4>
+              <p className="text-body">{college.about!.mission}</p>
+            </div>
+          )}
 
           {college.highlights?.length > 0 && (
             <div>
@@ -271,18 +333,24 @@ export default function CollegeDetailsPage() {
         <div className="card-editorial colleges-section-block">
           <h3 className="font-serif colleges-section-title-sm">📊 Campus Overview</h3>
           <div className="colleges-stat-grid-2">
-            <div className="colleges-stat-box">
-              <span className="colleges-stat-box-label">Campus Size</span>
-              <div className="font-serif colleges-stat-box-value">{college.campusSizeAcres} Acres</div>
-            </div>
-            <div className="colleges-stat-box">
-              <span className="colleges-stat-box-label">Student Intake</span>
-              <div className="font-serif colleges-stat-box-value">{college.studentCount}+</div>
-            </div>
-            <div className="colleges-stat-box">
-              <span className="colleges-stat-box-label">Faculty Strength</span>
-              <div className="font-serif colleges-stat-box-value">{college.facultyCount}</div>
-            </div>
+            {college.campusSizeAcres != null && (
+              <div className="colleges-stat-box">
+                <span className="colleges-stat-box-label">Campus Size</span>
+                <div className="font-serif colleges-stat-box-value">{college.campusSizeAcres} Acres</div>
+              </div>
+            )}
+            {college.studentCount != null && (
+              <div className="colleges-stat-box">
+                <span className="colleges-stat-box-label">Student Intake</span>
+                <div className="font-serif colleges-stat-box-value">{college.studentCount}+</div>
+              </div>
+            )}
+            {college.facultyCount != null && (
+              <div className="colleges-stat-box">
+                <span className="colleges-stat-box-label">Faculty Strength</span>
+                <div className="font-serif colleges-stat-box-value">{college.facultyCount}</div>
+              </div>
+            )}
             <div className="colleges-stat-box">
               <span className="colleges-stat-box-label">NBA Accredited</span>
               <div className="font-serif colleges-stat-box-value">{college.accreditation?.nbaCourses?.length ?? 0} Depts</div>
@@ -290,6 +358,34 @@ export default function CollegeDetailsPage() {
           </div>
         </div>
       </section>
+
+      {/* SECTION 2B — CAMPUS & ARCHITECTURE */}
+      {college.campus && (isDisclosed(college.campus.description) || college.campus.architectureHighlights?.length > 0 || college.campus.facilities?.length > 0) && (
+        <section className="card-editorial colleges-section-block">
+          <h2 className="font-serif colleges-section-title">🏗️ Campus & Architecture</h2>
+          {isDisclosed(college.campus.description) && <p className="text-body">{college.campus.description}</p>}
+          {college.campus.architectureHighlights?.length > 0 && (
+            <div>
+              <h4 className="colleges-subheading">Architecture Highlights</h4>
+              <div className="colleges-highlight-grid">
+                {college.campus.architectureHighlights.map((hl, idx) => (
+                  <div key={idx} className="colleges-highlight-item">✓ {hl}</div>
+                ))}
+              </div>
+            </div>
+          )}
+          {college.campus.facilities?.length > 0 && (
+            <div>
+              <h4 className="colleges-subheading">Campus Facilities</h4>
+              <div className="colleges-badge-row">
+                {college.campus.facilities.map((f, idx) => (
+                  <span key={idx} className="colleges-pill">⚡ {f}</span>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       {/* SECTION 3 — COURSES */}
       <section className="card-editorial colleges-section-block" id="courses">
@@ -314,6 +410,9 @@ export default function CollegeDetailsPage() {
                   <strong className="colleges-course-footer-value">{crc.cutoffRankSummary ? `#${crc.cutoffRankSummary}` : 'N/A'}</strong>
                 </div>
               </div>
+              {crc.seatMatrix && (
+                <SeatMatrixView seatMatrix={crc.seatMatrix} courseName={crc.name} />
+              )}
             </div>
           ))}
         </div>
@@ -342,6 +441,21 @@ export default function CollegeDetailsPage() {
           </div>
         )}
 
+        {college.admissionRoutes?.length > 0 && (
+          <div className="colleges-docs-block">
+            <h4 className="colleges-subheading">Admission Routes</h4>
+            <div className="colleges-course-grid">
+              {college.admissionRoutes.map((r, idx) => (
+                <div key={idx} className="colleges-course-card">
+                  <h3 className="font-serif colleges-course-name">{r.route}</h3>
+                  {isDisclosed(r.eligibility) && <p className="colleges-course-eligibility"><strong>Eligibility:</strong> {r.eligibility}</p>}
+                  {isDisclosed(r.process) && <p className="colleges-course-eligibility"><strong>Process:</strong> {r.process}</p>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <div className="colleges-docs-block">
           <h4 className="colleges-subheading">General Counselling Documents (KEA / COMEDK / NEET)</h4>
           <div className="colleges-highlight-grid">
@@ -352,63 +466,8 @@ export default function CollegeDetailsPage() {
         </div>
       </section>
 
-      {/* SECTION 5 — CUTOFF TRENDS */}
-      {college.courses.length > 0 && (
-        <section className="card-editorial colleges-section-block">
-          <div className="colleges-section-header-row">
-            <div>
-              <h2 className="font-serif colleges-section-title">🎯 Cutoff Rank Trends</h2>
-              <p className="text-body colleges-section-subtitle">Year-wise, round-wise closing ranks by category.</p>
-            </div>
-            <div className="colleges-cutoff-controls">
-              <select value={cutoffCourseId} onChange={(e) => {
-                const course = college.courses.find((c) => c.courseId === e.target.value);
-                setCutoffCourseId(e.target.value);
-                setCutoffExam(course?.examsAccepted?.[0] ?? '');
-              }} className="input-editorial colleges-cutoff-select">
-                {college.courses.map((c) => <option key={c.courseId} value={c.courseId}>{c.name}</option>)}
-              </select>
-              <select value={cutoffExam} onChange={(e) => setCutoffExam(e.target.value)} className="input-editorial colleges-cutoff-select">
-                {(selectedCourse?.examsAccepted ?? []).map((exam) => <option key={exam} value={exam}>{exam}</option>)}
-              </select>
-              <select value={cutoffCategory} onChange={(e) => setCutoffCategory(e.target.value)} className="input-editorial colleges-cutoff-select">
-                {availableCategories.map((cat) => <option key={cat} value={cat}>{cat}</option>)}
-              </select>
-            </div>
-          </div>
-
-          {isCutoffLoading ? (
-            <p className="text-body">Loading cutoff trend…</p>
-          ) : (
-            <>
-              <CutoffTrendChart rows={cutoffRows} />
-              {cutoffRows.length > 0 && (
-                <div className="colleges-table-wrap">
-                  <table className="colleges-table">
-                    <thead>
-                      <tr>
-                        <th>Year</th><th>Round</th><th>Category</th><th>Opening Rank</th><th>Closing Rank</th><th>Seats</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {cutoffRows.map((row, idx) => (
-                        <tr key={idx}>
-                          <td>{row.year}</td>
-                          <td>R{row.round}</td>
-                          <td><span className="badge-editorial">{row.category}</span></td>
-                          <td>{row.openingRank ? `#${row.openingRank}` : '—'}</td>
-                          <td className="colleges-table-highlight">#{row.closingRank}</td>
-                          <td>{row.seatsAvailable ?? '—'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </>
-          )}
-        </section>
-      )}
+      {/* DYNAMIC COLLEGE CUTOFFS SECTION */}
+      <CollegeCutoffsSection college={college} />
 
       {/* SECTION 6 — FEE STRUCTURE */}
       <section className="card-editorial colleges-section-block">
@@ -416,49 +475,111 @@ export default function CollegeDetailsPage() {
         <div className="colleges-fee-grid">
           <div className="colleges-stat-box">
             <span className="colleges-stat-box-label">Tuition Fee</span>
-            <div className="font-serif colleges-stat-box-value">{formatLakh(college.feeBreakdown.tuitionFee)}</div>
+            <div className="font-serif colleges-stat-box-value">{formatFee(college.feeBreakdown?.tuitionFee)}</div>
           </div>
           <div className="colleges-stat-box">
             <span className="colleges-stat-box-label">Hostel Fee</span>
-            <div className="font-serif colleges-stat-box-value">{formatLakh(college.feeBreakdown.hostelFee)}</div>
+            <div className="font-serif colleges-stat-box-value">{formatFee(college.feeBreakdown?.hostelFee)}</div>
           </div>
           <div className="colleges-stat-box">
             <span className="colleges-stat-box-label">Mess Charges</span>
-            <div className="font-serif colleges-stat-box-value">₹{(college.feeBreakdown.messFee / 1000).toFixed(0)}k</div>
+            <div className="font-serif colleges-stat-box-value">{college.feeBreakdown?.messFee ? `₹${(college.feeBreakdown.messFee / 1000).toFixed(0)}k` : 'Not publicly disclosed'}</div>
           </div>
           <div className="colleges-stat-box colleges-stat-box-dark">
             <span className="colleges-stat-box-label">Total Annual Fee</span>
-            <div className="font-serif colleges-stat-box-value">{formatLakh(college.feeBreakdown.totalAnnualFee)}</div>
+            <div className="font-serif colleges-stat-box-value">{formatFee(college.feeBreakdown?.totalAnnualFee)}</div>
           </div>
         </div>
+
+        {college.feeBreakdown?.byQuota && (
+          college.feeBreakdown.byQuota.kcetFee || college.feeBreakdown.byQuota.comedkFee || college.feeBreakdown.byQuota.managementFee
+        ) && (
+          <div style={{ marginTop: '1.5rem' }}>
+            <h4 className="colleges-subheading">
+              Fee by Admission Quota{college.feeBreakdown.byQuota.academicYear ? ` (AY ${college.feeBreakdown.byQuota.academicYear})` : ''}
+            </h4>
+            <div className="colleges-fee-grid">
+              <div className="colleges-stat-box">
+                <span className="colleges-stat-box-label">KCET Quota</span>
+                <div className="font-serif colleges-stat-box-value">{formatFee(college.feeBreakdown.byQuota.kcetFee)}</div>
+              </div>
+              <div className="colleges-stat-box">
+                <span className="colleges-stat-box-label">COMEDK Quota</span>
+                <div className="font-serif colleges-stat-box-value">{formatFee(college.feeBreakdown.byQuota.comedkFee)}</div>
+              </div>
+              <div className="colleges-stat-box">
+                <span className="colleges-stat-box-label">Management Quota</span>
+                <div className="font-serif colleges-stat-box-value">{formatFee(college.feeBreakdown.byQuota.managementFee)}</div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {college.feeBreakdown?.byAdmissionCode && college.feeBreakdown.byAdmissionCode.length > 0 && (
+          <div style={{ marginTop: '1.5rem' }}>
+            <h4 className="colleges-subheading">Fee by Alternate Admission Code</h4>
+            <div className="colleges-table-wrap">
+              <table className="colleges-table">
+                <thead>
+                  <tr>
+                    <th>Admission Code</th><th>Academic Year</th><th>KCET Fee</th><th>COMEDK Fee</th><th>Management Fee</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {college.feeBreakdown.byAdmissionCode.map((row, idx) => (
+                    <tr key={idx}>
+                      <td><span className="badge-editorial">Also admits via code {row.admissionCode}</span></td>
+                      <td>{row.academicYear ?? '—'}</td>
+                      <td>{formatFee(row.kcetFee)}</td>
+                      <td>{formatFee(row.comedkFee)}</td>
+                      <td>{formatFee(row.managementFee)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* SECTION 7 — HOSTEL */}
+      {(college.hostelInfo?.boysHostel || college.hostelInfo?.girlsHostel || isDisclosed(college.hostelInfo?.messDetails) || college.hostelInfo?.hostelFeePerYear || college.hostelInfo?.amenities?.length) ? (
       <section className="card-editorial colleges-section-block">
         <h2 className="font-serif colleges-section-title">🏡 Hostel & Amenities</h2>
         <div className="colleges-two-col-even">
           <div>
             <h4 className="colleges-subheading">Hostel Overview</h4>
-            <p className="text-body">{college.hostelInfo?.messDetails}</p>
+            {isDisclosed(college.hostelInfo?.messDetails) && <p className="text-body">{college.hostelInfo!.messDetails}</p>}
             <div className="colleges-badge-row">
               {college.hostelInfo?.boysHostel && <span className="badge-editorial">✓ Boys Hostel</span>}
               {college.hostelInfo?.girlsHostel && <span className="badge-editorial">✓ Girls Hostel</span>}
               {!college.hostelInfo?.boysHostel && !college.hostelInfo?.girlsHostel && <span className="badge-editorial">Not Available</span>}
             </div>
+            {college.hostelInfo?.hostelFeePerYear ? (
+              <div className="colleges-stat-box" style={{ marginTop: '1rem' }}>
+                <span className="colleges-stat-box-label">
+                  Hostel Fee{college.hostelInfo.hostelFeeAcademicYear ? ` (AY ${college.hostelInfo.hostelFeeAcademicYear})` : ''}
+                </span>
+                <div className="font-serif colleges-stat-box-value">{formatLakh(college.hostelInfo.hostelFeePerYear)}</div>
+              </div>
+            ) : (
+              <p className="text-body colleges-section-subtitle" style={{ marginTop: '0.5rem' }}>Hostel fee: Not publicly disclosed</p>
+            )}
           </div>
           <div>
             <h4 className="colleges-subheading">Amenities</h4>
             <div className="colleges-badge-row">
-              {college.hostelInfo?.amenities?.map((am, idx) => (
+              {college.hostelInfo?.amenities?.length ? college.hostelInfo.amenities.map((am, idx) => (
                 <span key={idx} className="colleges-pill">⚡ {am}</span>
-              ))}
+              )) : <span className="text-body">Not publicly disclosed</span>}
             </div>
           </div>
         </div>
       </section>
+      ) : null}
 
       {/* SECTION 8 — GALLERY */}
-      {college.gallery.length > 0 && (
+      {verifiedGallery.length > 0 && (
         <section className="card-editorial colleges-section-block">
           <div className="colleges-section-header-row">
             <h2 className="font-serif colleges-section-title">📸 Campus Gallery</h2>
@@ -478,8 +599,15 @@ export default function CollegeDetailsPage() {
           </div>
           <div className="colleges-gallery-grid">
             {filteredGallery.map((img, idx) => (
-              <button key={idx} type="button" onClick={() => setLightboxImage(img.url)} className="colleges-gallery-item" aria-label={`View ${img.title}`}>
-                <img src={img.url} alt={img.title} className="colleges-gallery-img" />
+              <button key={img.id ?? idx} type="button" onClick={() => setLightboxImage(img.url)} className="colleges-gallery-item" aria-label={`View ${img.title}`}>
+                <img
+                  src={img.thumbnailUrl || img.url}
+                  onError={onCollegeImageError}
+                  alt={img.altText || img.title}
+                  loading="lazy"
+                  decoding="async"
+                  className="colleges-gallery-img"
+                />
                 <div className="colleges-gallery-overlay"><span>{img.title}</span></div>
               </button>
             ))}
@@ -497,19 +625,19 @@ export default function CollegeDetailsPage() {
               <div className="colleges-fee-grid">
                 <div className="colleges-stat-box">
                   <span className="colleges-stat-box-label">Highest Package</span>
-                  <div className="font-serif colleges-stat-box-value">₹{p.highestPackage} LPA</div>
+                  <div className="font-serif colleges-stat-box-value">{p.highestPackage ? `₹${p.highestPackage} LPA` : 'Not publicly disclosed'}</div>
                 </div>
                 <div className="colleges-stat-box">
                   <span className="colleges-stat-box-label">Average Package</span>
-                  <div className="font-serif colleges-stat-box-value">₹{p.averagePackage} LPA</div>
+                  <div className="font-serif colleges-stat-box-value">{p.averagePackage ? `₹${p.averagePackage} LPA` : 'Not publicly disclosed'}</div>
                 </div>
                 <div className="colleges-stat-box">
                   <span className="colleges-stat-box-label">Median Package</span>
-                  <div className="font-serif colleges-stat-box-value">₹{p.medianPackage} LPA</div>
+                  <div className="font-serif colleges-stat-box-value">{p.medianPackage ? `₹${p.medianPackage} LPA` : 'Not publicly disclosed'}</div>
                 </div>
                 <div className="colleges-stat-box">
                   <span className="colleges-stat-box-label">Placement Rate</span>
-                  <div className="font-serif colleges-stat-box-value">{p.placementPercentage}%</div>
+                  <div className="font-serif colleges-stat-box-value">{p.placementPercentage != null ? `${p.placementPercentage}%` : 'Not publicly disclosed'}</div>
                 </div>
               </div>
               {p.topRecruiters?.length > 0 && (
@@ -527,14 +655,19 @@ export default function CollegeDetailsPage() {
         <h2 className="font-serif colleges-section-title">📞 Contact & Location</h2>
         <div className="colleges-two-col-even">
           <div className="colleges-contact-list">
-            <div><span className="colleges-contact-label">Address</span><strong>{college.contact?.address || '—'}</strong></div>
-            <div><span className="colleges-contact-label">Phone</span><strong>{college.contact?.phone || '—'}</strong></div>
-            <div><span className="colleges-contact-label">Email</span><strong>{college.contact?.email || '—'}</strong></div>
+            {isDisclosed(college.contact?.address) && <div><span className="colleges-contact-label">Address</span><strong>{college.contact!.address}</strong></div>}
+            {isDisclosed(college.contact?.phone) && <div><span className="colleges-contact-label">Phone</span><strong>{college.contact!.phone}</strong></div>}
+            {isDisclosed(college.contact?.email) && <div><span className="colleges-contact-label">Email</span><strong>{college.contact!.email}</strong></div>}
+            {college.contact?.admissionPhone && isDisclosed(college.contact.admissionPhone) && <div><span className="colleges-contact-label">Admission Phone</span><strong>{college.contact.admissionPhone}</strong></div>}
+            {college.contact?.admissionEmail && isDisclosed(college.contact.admissionEmail) && <div><span className="colleges-contact-label">Admission Email</span><strong>{college.contact.admissionEmail}</strong></div>}
             {college.contact?.website && (
               <div>
                 <span className="colleges-contact-label">Website</span>
                 <a href={college.contact.website} target="_blank" rel="noreferrer" className="colleges-contact-link">{college.contact.website}</a>
               </div>
+            )}
+            {!isDisclosed(college.contact?.address) && !isDisclosed(college.contact?.phone) && !isDisclosed(college.contact?.email) && !college.contact?.website && (
+              <p className="text-body">Contact information not publicly available.</p>
             )}
           </div>
           <div className="colleges-map-placeholder">
@@ -557,7 +690,11 @@ export default function CollegeDetailsPage() {
         <div className="colleges-section-header-row">
           <div>
             <h2 className="font-serif colleges-section-title">⭐ Student Reviews</h2>
-            <p className="text-body colleges-section-subtitle">Overall Rating: ★ {college.rating} / 5.0 ({college.reviewsCount} reviews)</p>
+            <p className="text-body colleges-section-subtitle">
+              {college.rating != null
+                ? `Overall Rating: ★ ${college.rating} / 5.0 (${college.reviewsCount ?? 0} reviews)`
+                : 'No ratings yet'}
+            </p>
           </div>
           <button type="button" onClick={() => setShowReviewModal(true)} className="btn-editorial-primary">+ Write a Review</button>
         </div>
@@ -573,7 +710,7 @@ export default function CollegeDetailsPage() {
                   <span className="colleges-review-rating">★ {rev.rating}</span>
                 </div>
                 <span className="colleges-review-role">✓ {rev.userRole}</span>
-                <p className="text-body colleges-review-comment">"{rev.comment}"</p>
+                <p className="text-body colleges-review-comment">&quot;{rev.comment}&quot;</p>
               </div>
             ))}
           </div>

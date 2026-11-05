@@ -153,5 +153,5 @@ export const searchApi = {
   getPopular: (limit = 10) =>
     apiClient.get<{ popular: PopularSearchEntry[] }>(`/search/popular${buildQuery({ limit })}`),
 
-  getSuggestions: () => apiClient.get<SearchSuggestions>('/search/suggestions'),
+  getSuggestions: (signal?: AbortSignal) => apiClient.get<SearchSuggestions>('/search/suggestions', undefined, signal),
 };

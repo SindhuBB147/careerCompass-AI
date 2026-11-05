@@ -2,6 +2,7 @@
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { collegesApi, type College } from '../../../lib/colleges-api';
+import { collegeImageSrc, onCollegeImageError } from '../../../lib/college-image';
 
 function formatLakh(amount: number): string {
   return `₹${(amount / 100000).toFixed(2)} L`;
@@ -38,7 +39,14 @@ export function CollegeResultCard({ collegeId }: { collegeId: string }) {
   return (
     <div className="card-editorial colleges-card chat-result-card">
       <div className="chat-result-card-compact-banner">
-        <img src={college.bannerImage} alt="" loading="lazy" className="colleges-card-banner-img" />
+        <img
+          src={collegeImageSrc(college.bannerImage)}
+          onError={onCollegeImageError}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="colleges-card-banner-img"
+        />
         <div className="colleges-card-banner-overlay" />
         <div className="colleges-card-badges-top">
           {college.accreditation?.nirfRank && (

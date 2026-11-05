@@ -9,7 +9,7 @@ export type LoginStatus = 'success' | 'failed' | 'blocked';
 @Schema({ timestamps: true })
 export class LoginHistory {
   @Prop({ required: true, index: true }) userId: string;
-  @Prop({ required: true, enum: ['student', 'admin'] }) actorType: SecurityActorType;
+  @Prop({ type: String, required: true, enum: ['student', 'admin'] }) actorType: SecurityActorType;
   @Prop({ required: true, default: () => new Date() }) timestamp: Date;
   @Prop() ip?: string;
   @Prop() userAgent?: string;
@@ -17,7 +17,7 @@ export class LoginHistory {
   @Prop() os?: string;
   @Prop() deviceName?: string;
   @Prop({ required: true }) loginMethod: string; // password | google | microsoft | ... | otp | 2fa_totp | 2fa_email
-  @Prop({ required: true, enum: ['success', 'failed', 'blocked'] }) status: LoginStatus;
+  @Prop({ type: String, required: true, enum: ['success', 'failed', 'blocked'] }) status: LoginStatus;
   @Prop() failureReason?: string;
   // Future-ready: no geo-IP provider is configured today, so this stays
   // null rather than silently sending IPs to a third-party lookup service.

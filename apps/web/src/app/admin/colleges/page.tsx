@@ -1,6 +1,7 @@
 'use client';
 
 import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useAdminAuth } from '../../../contexts/AdminAuthContext';
 import { ApiError } from '../../../lib/api-client';
@@ -9,9 +10,11 @@ import type { College } from '../../../lib/colleges-api';
 import { useDebouncedValue } from '../../../hooks/useDebouncedValue';
 import { AdminTable, type AdminTableColumn } from '../../../components/admin/AdminTable';
 import { AdminModal } from '../../../components/admin/AdminModal';
-import { CollegeFormFields, EMPTY_COLLEGE_FORM, type CollegeFormState, collegeFormToPayload } from './CollegeFormFields';
+import { ReauthModal } from '../../../components/admin/ReauthModal';
+import { CollegeFormFields, EMPTY_COLLEGE_FORM, type CollegeFormState, collegeFormToPayload, collegeToFormState } from './CollegeFormFields';
 import { CoursesManagerModal } from './CoursesManagerModal';
 import { PlacementsManagerModal } from './PlacementsManagerModal';
+import { ImagesManagerModal } from './ImagesManagerModal';
 
 function formatLakh(amount?: number): string {
   if (!amount) return '—';
@@ -30,6 +33,8 @@ function CollegesAdminContent() {
   const [isLoading, setIsLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState(searchParams.get('q') ?? '');
   const debouncedSearch = useDebouncedValue(searchTerm, 350);
+  const [disciplineFilter, setDisciplineFilter] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
 
   const [formState, setFormState] = useState<CollegeFormState>(EMPTY_COLLEGE_FORM);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -39,39 +44,52 @@ function CollegesAdminContent() {
 
   const [coursesCollegeId, setCoursesCollegeId] = useState<string | null>(null);
   const [placementsCollegeId, setPlacementsCollegeId] = useState<string | null>(null);
+  const [imagesCollegeId, setImagesCollegeId] = useState<string | null>(null);
+  const [isImporting, setIsImporting] = useState(false);
+  const [importResult, setImportResult] = useState<string | null>(null);
+
+  const handleImportImages = async () => {
+    if (!adminToken) return;
+    setIsImporting(true);
+    setImportResult(null);
+    try {
+      const res = await adminCollegesApi.importImages(adminToken);
+      setImportResult(`Processed ${res.totalProcessed} · updated ${res.updatedCount} · already had images ${res.skippedCount} · not found ${res.missingCount}`);
+      loadColleges();
+    } catch (err) {
+      setImportResult(err instanceof ApiError ? err.message : 'Image import failed.');
+    } finally {
+      setIsImporting(false);
+    }
+  };
 
   const loadColleges = useCallback(() => {
     if (!adminToken) return;
     setIsLoading(true);
-    adminCollegesApi.search(adminToken, { q: debouncedSearch || undefined, page, limit: 15 })
+    adminCollegesApi.search(adminToken, {
+      q: debouncedSearch || undefined, discipline: disciplineFilter || undefined,
+      includeArchived: showArchived || undefined, page: showArchived ? 1 : page, limit: showArchived ? 100 : 15,
+    })
       .then(res => {
-        setColleges(res.results);
-        setTotalResults(res.totalResults);
-        setTotalPages(res.totalPages);
+        // Backend only supports "active" (default) or "active+archived"
+        // (includeArchived) — the archived-only view filters that combined
+        // result client-side rather than adding a third server-side mode.
+        const results = showArchived ? res.results.filter(c => c.status === 'archived') : res.results;
+        setColleges(results);
+        setTotalResults(showArchived ? results.length : res.totalResults);
+        setTotalPages(showArchived ? 1 : res.totalPages);
       })
       .catch(() => { setColleges([]); setTotalResults(0); setTotalPages(1); })
       .finally(() => setIsLoading(false));
-  }, [adminToken, debouncedSearch, page]);
+  }, [adminToken, debouncedSearch, page, disciplineFilter, showArchived]);
 
-  useEffect(() => { setPage(1); }, [debouncedSearch]);
+  useEffect(() => { setPage(1); }, [debouncedSearch, disciplineFilter, showArchived]);
   useEffect(() => { loadColleges(); }, [loadColleges]);
 
   const openCreate = () => { setEditingId(null); setFormState(EMPTY_COLLEGE_FORM); setFormError(null); setShowForm(true); };
   const openEdit = (college: College) => {
     setEditingId(college.id || college._id);
-    setFormState({
-      name: college.name, state: college.state, city: college.city, district: college.district ?? '',
-      collegeType: college.collegeType, establishedYear: String(college.establishedYear ?? ''),
-      aicteApproved: college.aicteApproved, bannerImage: college.bannerImage ?? '', logo: college.logo ?? '',
-      description: college.description ?? '', highlights: (college.highlights ?? []).join(', '),
-      naac: college.accreditation?.naac ?? '', nirfRank: String(college.accreditation?.nirfRank ?? ''),
-      nbaCourses: (college.accreditation?.nbaCourses ?? []).join(', '),
-      website: college.contact?.website ?? '', email: college.contact?.email ?? '',
-      phone: college.contact?.phone ?? '', address: college.contact?.address ?? '',
-      boysHostel: college.hostelInfo?.boysHostel ?? false, girlsHostel: college.hostelInfo?.girlsHostel ?? false,
-      hostelCapacity: String(college.hostelInfo?.capacity ?? ''), messDetails: college.hostelInfo?.messDetails ?? '',
-      amenities: (college.hostelInfo?.amenities ?? []).join(', '),
-    });
+    setFormState(collegeToFormState(college));
     setFormError(null);
     setShowForm(true);
   };
@@ -98,40 +116,77 @@ function CollegesAdminContent() {
     }
   };
 
-  const handleDelete = async (college: College) => {
+  const [reauthTarget, setReauthTarget] = useState<College | null>(null);
+
+  const handleArchive = async (college: College, reauthToken?: string) => {
     if (!adminToken) return;
-    if (!confirm(`Delete "${college.name}"? This cannot be undone.`)) return;
+    if (!reauthToken && !confirm(`Archive "${college.name}"? It will disappear from search and the public site, but its courses, seats, cutoffs, fees and images stay attached and it can be restored later.`)) return;
     try {
-      await adminCollegesApi.remove(adminToken, college.id || college._id);
+      await adminCollegesApi.archive(adminToken, college.id || college._id, reauthToken);
+      setReauthTarget(null);
       loadColleges();
     } catch (err) {
-      alert(err instanceof ApiError ? err.message : 'Delete failed.');
+      if (err instanceof ApiError && err.code === 'REAUTH_REQUIRED') { setReauthTarget(college); return; }
+      alert(err instanceof ApiError ? err.message : 'Archive failed.');
+    }
+  };
+
+  const handleRestore = async (college: College) => {
+    if (!adminToken) return;
+    try {
+      await adminCollegesApi.restore(adminToken, college.id || college._id);
+      loadColleges();
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : 'Restore failed.');
     }
   };
 
   const columns: AdminTableColumn<College>[] = [
-    { key: 'name', label: 'College Name', sortable: true },
+    { key: 'collegeId', label: 'College ID', render: c => c.collegeId || '—' },
+    { key: 'name', label: 'College Name', sortable: true, render: c => (
+      <Link href={`/admin/colleges/${c.id || c._id}`} style={{ color: 'var(--accent-blue, inherit)', fontWeight: 600 }}>{c.name}</Link>
+    ) },
     { key: 'location', label: 'Location', render: c => `${c.city}, ${c.state}` },
     { key: 'collegeType', label: 'Type', render: c => <span className="admin-status-badge admin-status-info">{c.collegeType}</span> },
     { key: 'nirf', label: 'NIRF', render: c => c.accreditation?.nirfRank ? `#${c.accreditation.nirfRank}` : '—', exportValue: c => c.accreditation?.nirfRank ?? '' },
     { key: 'naac', label: 'NAAC', render: c => c.accreditation?.naac ?? '—' },
     { key: 'fee', label: 'Annual Fee', render: c => formatLakh(c.feeBreakdown?.totalAnnualFee), align: 'right' },
     { key: 'courses', label: 'Courses', render: c => c.courses?.length ?? 0, align: 'right' },
+    { key: 'completeness', label: 'Data', render: c => {
+      let score = 0;
+      if (c.courses && c.courses.length > 0) score++;
+      if (c.contact?.website || c.contact?.phone) score++;
+      if (c.feeBreakdown?.totalAnnualFee && c.feeBreakdown.totalAnnualFee > 0) score++;
+      if (c.about?.summary) score++;
+      if (c.admissionRoutes && c.admissionRoutes.length > 0) score++;
+      const colorClass = score === 5 ? 'admin-status-success' : score >= 3 ? 'admin-status-info' : 'admin-status-neutral';
+      return <span className={`admin-status-badge ${colorClass}`}>{score}/5</span>;
+    } },
     { key: 'verified', label: 'Status', render: c => (
       <span className={`admin-status-badge ${c.isVerified ? 'admin-status-success' : 'admin-status-neutral'}`}>
         {c.isVerified ? 'Verified' : 'Unverified'}
       </span>
     ) },
+    { key: 'images', label: 'Images', render: c => {
+      const gallery = c.gallery ?? [];
+      const verifiedCount = gallery.filter(g => !g.verificationStatus || g.verificationStatus === 'verified').length;
+      const needsReviewCount = gallery.filter(g => g.verificationStatus === 'needs_review').length;
+      if (c.bannerImage && verifiedCount > 0) return <span className="admin-status-badge admin-status-success">✓ {verifiedCount} Verified</span>;
+      if (needsReviewCount > 0) return <span className="admin-status-badge admin-status-warning">⚠ {needsReviewCount} Needs Review</span>;
+      return <span className="admin-status-badge admin-status-neutral">Missing</span>;
+    } },
   ];
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-      <div className="admin-page-header">
+      <div className="admin-page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h1 className="font-serif admin-page-title">Colleges</h1>
           <p className="admin-page-subtitle">Full college directory — profile, accreditation, courses, fees, hostel & placements.</p>
         </div>
       </div>
+
+      {importResult && <div className="admin-inline-message" style={{ background: 'var(--bg-main)', border: '1px solid var(--border-color)' }}>{importResult}</div>}
 
       <AdminTable
         columns={columns}
@@ -141,19 +196,56 @@ function CollegesAdminContent() {
         searchValue={searchTerm}
         onSearchChange={setSearchTerm}
         searchPlaceholder="Search colleges by name, city…"
-        toolbarActions={<button className="btn-editorial-primary" style={{ padding: '9px 18px', fontSize: '13px' }} onClick={openCreate}>+ Add College</button>}
+        toolbarActions={
+          <div style={{ display: 'flex', gap: '12px', alignItems: 'center' }}>
+            <select
+              className="input-editorial"
+              style={{ padding: '8px', fontSize: '13px', width: 'auto' }}
+              value={disciplineFilter}
+              onChange={e => setDisciplineFilter(e.target.value)}
+            >
+              <option value="">All Disciplines</option>
+              <option value="Engineering">Engineering</option>
+              <option value="Medical">Medical</option>
+              <option value="Dental">Dental</option>
+              <option value="Nursing">Nursing</option>
+              <option value="Pharmacy">Pharmacy</option>
+              <option value="Architecture">Architecture</option>
+              <option value="Agriculture">Agriculture</option>
+              <option value="Veterinary">Veterinary</option>
+            </select>
+            <button
+              className={showArchived ? 'btn-editorial-primary' : 'btn-editorial-secondary'}
+              style={{ padding: '9px 18px', fontSize: '13px' }}
+              onClick={() => setShowArchived(v => !v)}
+            >
+              {showArchived ? '✓ Showing Archived' : 'Show Archived'}
+            </button>
+            <button className="btn-editorial-secondary" style={{ padding: '9px 18px', fontSize: '13px' }} onClick={handleImportImages} disabled={isImporting} title="Load researched images (data/college-images.json) into colleges that don't have any yet">
+              {isImporting ? 'Syncing…' : '🖼️ Sync Researched Images'}
+            </button>
+            <button className="btn-editorial-primary" style={{ padding: '9px 18px', fontSize: '13px' }} onClick={openCreate}>+ Add College</button>
+          </div>
+        }
         page={page}
         totalPages={totalPages}
         onPageChange={setPage}
         totalCount={totalResults}
         exportFilename="colleges"
-        emptyMessage="No colleges match your search."
-        rowActions={college => (
+        emptyMessage={showArchived ? 'No archived colleges.' : (debouncedSearch || disciplineFilter ? 'No colleges match your filters.' : 'No colleges found. Add one to get started.')}
+        rowActions={college => showArchived ? (
           <>
+            <Link className="admin-table-action-btn" href={`/admin/colleges/${college.id || college._id}`}>View</Link>
+            <button className="admin-table-action-btn" onClick={() => handleRestore(college)}>Restore</button>
+          </>
+        ) : (
+          <>
+            <Link className="admin-table-action-btn" href={`/admin/colleges/${college.id || college._id}`}>View</Link>
             <button className="admin-table-action-btn" onClick={() => setCoursesCollegeId(college.id || college._id)}>Courses</button>
             <button className="admin-table-action-btn" onClick={() => setPlacementsCollegeId(college.id || college._id)}>Placements</button>
+            <button className="admin-table-action-btn" onClick={() => setImagesCollegeId(college.id || college._id)}>Images</button>
             <button className="admin-table-action-btn" onClick={() => openEdit(college)}>Edit</button>
-            <button className="admin-table-action-btn" data-danger="true" onClick={() => handleDelete(college)}>Delete</button>
+            <button className="admin-table-action-btn" data-danger="true" onClick={() => handleArchive(college)}>Archive</button>
           </>
         )}
       />
@@ -177,6 +269,16 @@ function CollegesAdminContent() {
       )}
       {placementsCollegeId && (
         <PlacementsManagerModal collegeId={placementsCollegeId} onClose={() => { setPlacementsCollegeId(null); loadColleges(); }} />
+      )}
+      {imagesCollegeId && (
+        <ImagesManagerModal collegeId={imagesCollegeId} onClose={() => { setImagesCollegeId(null); loadColleges(); }} />
+      )}
+      {reauthTarget && (
+        <ReauthModal
+          actionLabel={`Archive "${reauthTarget.name}"`}
+          onCancel={() => setReauthTarget(null)}
+          onConfirm={(reauthToken) => handleArchive(reauthTarget, reauthToken)}
+        />
       )}
     </div>
   );

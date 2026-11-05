@@ -23,7 +23,7 @@ export class CollegeNote {
 export class SavedCollege {
   @Prop({ required: true }) userId: string;
   @Prop({ required: true }) collegeId: string;
-  @Prop({ enum: BOOKMARK_STATUSES, default: 'interested' }) status: BookmarkStatus;
+  @Prop({ type: String, enum: BOOKMARK_STATUSES, default: 'interested' }) status: BookmarkStatus;
   @Prop({ type: [CollegeNote], default: [] }) notes: CollegeNote[];
 }
 

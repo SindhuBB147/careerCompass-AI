@@ -49,13 +49,13 @@ export function AiMentorPanel({ token }: { token: string }) {
         {loadingRecs ? (
           <p className="text-body">Loading recommendations…</p>
         ) : !recommendations ? (
-          <p className="text-body">Recommendations will appear once you've generated a roadmap.</p>
+          <p className="text-body">Recommendations will appear once you&apos;ve generated a roadmap.</p>
         ) : (
           <div className="roadmap-card-grid">
             <div className="card-editorial" style={{ padding: '20px' }}>
               <h4 className="font-serif" style={{ fontSize: '16px', marginBottom: '10px' }}>Skills to Improve</h4>
               <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-                {recommendations.skillsToImprove.length === 0 ? <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>You're all caught up!</span> : recommendations.skillsToImprove.map(s => <span key={s} className="roadmap-chip">{s}</span>)}
+                {recommendations.skillsToImprove.length === 0 ? <span style={{ color: 'var(--text-muted)', fontSize: '14px' }}>You&apos;re all caught up!</span> : recommendations.skillsToImprove.map(s => <span key={s} className="roadmap-chip">{s}</span>)}
               </div>
             </div>
             <div className="card-editorial" style={{ padding: '20px' }}>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { collegesApi, type College, type CollegeFacets, type ExamCode } from '../../lib/colleges-api';
@@ -39,11 +39,15 @@ function CollegesDirectoryPageInner() {
   const [totalPages, setTotalPages] = useState(1);
   const [totalResults, setTotalResults] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const [retryToken, setRetryToken] = useState(0);
+  const activeSearchRef = useRef<AbortController | null>(null);
+  const searchSequenceRef = useRef(0);
 
   const [favorites, setFavorites] = useState<string[]>([]);
   const [compareIds, setCompareIds] = useState<string[]>([]);
 
-  const debouncedQuery = useDebouncedValue(searchQuery, 350);
+  const debouncedQuery = useDebouncedValue(searchQuery, 450);
 
   useEffect(() => {
     // AI Counsellor "Compare Colleges" quick action deep-links here with
@@ -77,41 +81,63 @@ function CollegesDirectoryPageInner() {
   }, [examCode]);
 
   useEffect(() => {
-    setPage(1);
-  }, [debouncedQuery, filters, sortBy]);
+    const query = debouncedQuery.trim();
+    if (query.length === 1) {
+      setIsLoading(false);
+      setSearchError(null);
+      return;
+    }
 
-  useEffect(() => {
-    let cancelled = false;
+    const controller = new AbortController();
+    const sequence = searchSequenceRef.current;
+    activeSearchRef.current = controller;
     setIsLoading(true);
+    setSearchError(null);
     collegesApi
       .search({
-        q: debouncedQuery || undefined,
+        q: query.length >= 2 ? query : undefined,
         examCode,
         sortBy,
         sortOrder: sortBy === 'fees' ? 'asc' : undefined,
         page,
         limit: 12,
         ...filtersToParams(filters),
-      })
+      }, controller.signal)
       .then((res) => {
-        if (cancelled) return;
+        if (controller.signal.aborted || sequence !== searchSequenceRef.current) return;
         setColleges(res.results);
         setTotalPages(res.totalPages);
         setTotalResults(res.totalResults);
       })
-      .catch(() => {
-        if (cancelled) return;
-        setColleges([]);
-        setTotalPages(1);
-        setTotalResults(0);
+      .catch((error: unknown) => {
+        if (controller.signal.aborted || sequence !== searchSequenceRef.current) return;
+        setSearchError(error instanceof Error ? error.message : 'College search failed. Please try again.');
       })
       .finally(() => {
-        if (!cancelled) setIsLoading(false);
+        if (!controller.signal.aborted && sequence === searchSequenceRef.current) setIsLoading(false);
       });
     return () => {
-      cancelled = true;
+      controller.abort();
+      if (activeSearchRef.current === controller) activeSearchRef.current = null;
     };
-  }, [examCode, debouncedQuery, filters, sortBy, page]);
+  }, [examCode, debouncedQuery, filters, sortBy, page, retryToken]);
+
+  const handleSearchChange = useCallback((query: string) => {
+    searchSequenceRef.current += 1;
+    activeSearchRef.current?.abort();
+    activeSearchRef.current = null;
+    setPage(1);
+    setSearchError(null);
+    setIsLoading(query.trim().length >= 2);
+    setSearchQuery(query);
+  }, []);
+
+  const handleFiltersChange = useCallback((next: CollegeFilterState) => {
+    setPage(1);
+    setFilters(next);
+  }, []);
+
+  const queryTooShort = searchQuery.trim().length === 1;
 
   const handleToggleFavorite = useCallback((id: string) => {
     if (!isAuthenticated) { router.push('/login/student'); return; }
@@ -131,6 +157,7 @@ function CollegesDirectoryPageInner() {
     setSearchQuery('');
     setFilters(DEFAULT_FILTERS);
     setSortBy('nirf');
+    setPage(1);
   }, []);
 
   return (
@@ -144,13 +171,13 @@ function CollegesDirectoryPageInner() {
             Find the best colleges based on your entrance exam, preferred course, location, fees, placements, and admission chances.
           </p>
 
-          <ExamTabs value={examCode} onChange={setExamCode} />
+          <ExamTabs value={examCode} onChange={(next) => { setPage(1); setExamCode(next); }} />
 
-          <CollegeSearchBar value={searchQuery} onChange={setSearchQuery} examCode={examCode} />
+          <CollegeSearchBar value={searchQuery} onChange={handleSearchChange} examCode={examCode} />
 
           <div className="colleges-quick-chips">
             {QUICK_FILTERS.map((qf) => (
-              <button key={qf.label} type="button" className="colleges-quick-chip" onClick={() => setFilters(qf.apply(filters))}>
+              <button key={qf.label} type="button" className="colleges-quick-chip" onClick={() => handleFiltersChange(qf.apply(filters))}>
                 {qf.label}
               </button>
             ))}
@@ -173,7 +200,7 @@ function CollegesDirectoryPageInner() {
             <select
               id="sort-by"
               value={sortBy}
-              onChange={(e) => setSortBy(e.target.value as SortOption)}
+              onChange={(e) => { setPage(1); setSortBy(e.target.value as SortOption); }}
               className="input-editorial colleges-toolbar-select"
             >
               <option value="nirf">Best NIRF Rank</option>
@@ -190,23 +217,27 @@ function CollegesDirectoryPageInner() {
           <FilterPanel
             examCode={examCode}
             filters={filters}
-            onChange={setFilters}
+            onChange={handleFiltersChange}
             facets={facets}
             resultCount={colleges.length}
             totalCount={totalResults}
           />
 
           <div className="colleges-grid-column">
-            <CollegeGrid
+            {queryTooShort ? (
+              <div className="card-editorial colleges-empty-state" role="status">Type at least 2 characters to search.</div>
+            ) : <CollegeGrid
               colleges={colleges}
               isLoading={isLoading}
+              error={searchError}
+              onRetry={() => setRetryToken((n) => n + 1)}
               favorites={favorites}
               onToggleFavorite={handleToggleFavorite}
               compareIds={compareIds}
               onToggleCompare={handleToggleCompare}
               maxCompare={MAX_COMPARE}
               onResetFilters={resetAll}
-            />
+            />}
 
             <Pagination page={page} totalPages={totalPages} onChange={setPage} />
           </div>

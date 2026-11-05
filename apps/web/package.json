@@ -18,7 +18,10 @@
     "clsx": "^2.1.0",
     "@career-compass/config": "^1.0.0",
     "@career-compass/types": "^1.0.0",
-    "@career-compass/utils": "^1.0.0"
+    "@career-compass/utils": "^1.0.0",
+    "three": "^0.166.1",
+    "@react-three/fiber": "^8.15.5",
+    "@react-three/drei": "^9.97.2"
   },
   "devDependencies": {
     "@types/node": "^20.11.0",

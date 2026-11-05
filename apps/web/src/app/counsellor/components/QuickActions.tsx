@@ -42,7 +42,7 @@ export function QuickActions({ actions }: { actions: ActionButtonSpec[] }) {
             className="btn-editorial-secondary"
             style={{ padding: '8px 18px', fontSize: '13px', display: 'inline-flex', alignItems: 'center', gap: '8px' }}
           >
-            {Icon && <Icon size={14} aria-hidden="true" />} {action.label}
+            {Icon && <Icon size={14} aria-hidden="true" style={{ flexShrink: 0 }} />} {action.label}
           </button>
         );
       })}

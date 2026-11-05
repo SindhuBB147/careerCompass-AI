@@ -10,6 +10,7 @@ import {
   wishlistApi, type BookmarkStatus, type ListSummary, type SavedCollegeView,
   type WishlistSortBy, type RecentlyViewedItem, type WishlistInsight, type WishlistScoreRow,
 } from '../../lib/wishlist-api';
+import { ReportDownloadButton } from '../../components/ui/ReportDownloadButton';
 
 const MAX_COMPARE = 4;
 
@@ -190,8 +191,17 @@ export default function WishlistPage() {
     <div className="colleges-page wishlist-page">
       <section className="colleges-hero">
         <div className="container-editorial colleges-hero-inner">
-          <span className="colleges-hero-eyebrow">Your Saved Colleges</span>
-          <h1 className="text-section-title font-serif colleges-hero-title">Wishlist</h1>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '16px' }}>
+            <div>
+              <span className="colleges-hero-eyebrow">Your Saved Colleges</span>
+              <h1 className="text-section-title font-serif colleges-hero-title" style={{ margin: 0 }}>Wishlist</h1>
+            </div>
+            <ReportDownloadButton
+              reportType="saved_colleges"
+              tooltip="Download Wishlist"
+              size="md"
+            />
+          </div>
           <p className="text-body colleges-hero-subtitle">
             Organize saved colleges into lists, track admission status, compare your top picks, and see AI insights across your shortlist.
           </p>
@@ -345,7 +355,7 @@ function RecentlyViewedPanel({
   return (
     <div className="wishlist-recently-viewed">
       <div className="wishlist-recently-viewed-header">
-        <span className="text-body">Colleges you've recently looked at — save one again if you removed it by mistake.</span>
+        <span className="text-body">Colleges you&apos;ve recently looked at — save one again if you removed it by mistake.</span>
         <button type="button" className="btn-editorial-secondary" onClick={onClear}>Clear History</button>
       </div>
       <div className="wishlist-recently-viewed-list">

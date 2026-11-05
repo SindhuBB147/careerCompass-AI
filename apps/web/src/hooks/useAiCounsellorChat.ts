@@ -8,6 +8,11 @@ export interface Citation {
   sourceId: string;
   title: string;
   snippet: string;
+  // Only ever set for sourceType 'document' chunks drawn from a PDF with
+  // page markers — omitted (never guessed) for formats with no page
+  // concept, or when a chunk spans more than one page (pageRange instead).
+  page?: number | null;
+  pageRange?: string | null;
 }
 
 export interface ActionButtonSpec {
@@ -29,6 +34,7 @@ export interface ChatMessage {
   relatedColleges: string[];
   actionButtons: ActionButtonSpec[];
   provider?: string;
+  timestamp?: string;
   streaming?: boolean;
 }
 
@@ -61,6 +67,7 @@ function normalizeAssistantMessage(raw: any): ChatMessage {
     relatedColleges: raw.relatedColleges ?? [],
     actionButtons: raw.actionButtons ?? [],
     provider: raw.provider,
+    timestamp: raw.timestamp,
   };
 }
 
@@ -91,7 +98,7 @@ export function useAiCounsellorChat(token: string | null) {
       setMessages(
         conv.messages.map(m =>
           m.role === 'user'
-            ? { role: 'user', content: m.content, sourcesCited: [], suggestedQuestions: [], relatedColleges: [], actionButtons: [] }
+            ? { role: 'user', content: m.content, timestamp: m.timestamp, sourcesCited: [], suggestedQuestions: [], relatedColleges: [], actionButtons: [] }
             : normalizeAssistantMessage(m),
         ),
       );
@@ -117,7 +124,7 @@ export function useAiCounsellorChat(token: string | null) {
     if (!token || !content.trim() || loading) return;
     setError(null);
     setLoading(true);
-    setMessages(prev => [...prev, { role: 'user', content, sourcesCited: [], suggestedQuestions: [], relatedColleges: [], actionButtons: [] }]);
+    setMessages(prev => [...prev, { role: 'user', content: content.trim(), timestamp: new Date().toISOString(), sourcesCited: [], suggestedQuestions: [], relatedColleges: [], actionButtons: [] }]);
 
     try {
       const sid = await ensureSession();
@@ -134,13 +141,21 @@ export function useAiCounsellorChat(token: string | null) {
       });
 
       if (!res.ok || !res.body) {
-        throw new ApiError(`Streaming request failed (${res.status})`);
+        let message = `The AI Counsellor could not answer this request (${res.status}).`;
+        try {
+          const payload = await res.json();
+          message = payload?.error?.message ?? payload?.message ?? message;
+        } catch {
+          // Keep the useful status-based message when the server has no JSON body.
+        }
+        throw new ApiError(message, undefined, res.status);
       }
 
       const reader = res.body.getReader();
       const decoder = new TextDecoder();
       let buffer = '';
       let accumulatedText = '';
+      let receivedFinalResponse = false;
 
       for (;;) {
         const { value, done } = await reader.read();
@@ -157,9 +172,27 @@ export function useAiCounsellorChat(token: string | null) {
             if (dataLine) {
               const finalPayload = JSON.parse(dataLine.slice(5).trim());
               const finalMsg = normalizeAssistantMessage(finalPayload);
+              receivedFinalResponse = true;
               setMessages(prev => {
                 const next = [...prev];
                 next[next.length - 1] = finalMsg;
+                return next;
+              });
+            }
+          } else if (frame.startsWith('event: error')) {
+            const dataLine = frame.split('\n').find(l => l.startsWith('data:'));
+            const payload = dataLine ? JSON.parse(dataLine.slice(5).trim()) : undefined;
+            throw new ApiError(payload?.message ?? 'The counselor response was interrupted. Please try again.');
+          } else if (frame.startsWith('event: replace')) {
+            const dataLine = frame.split('\n').find(l => l.startsWith('data:'));
+            if (dataLine) {
+              const replacement = JSON.parse(dataLine.slice(5).trim());
+              accumulatedText = replacement.text ?? '';
+              const textSoFar = accumulatedText;
+              setMessages(prev => {
+                const next = [...prev];
+                const last = next[next.length - 1];
+                if (last?.streaming) next[next.length - 1] = { ...last, content: textSoFar };
                 return next;
               });
             }
@@ -179,6 +212,10 @@ export function useAiCounsellorChat(token: string | null) {
 
           frameEnd = buffer.indexOf('\n\n');
         }
+      }
+
+      if (!receivedFinalResponse) {
+        throw new ApiError('The AI Counsellor response ended before it was complete. Please try again.');
       }
 
       loadSessions();

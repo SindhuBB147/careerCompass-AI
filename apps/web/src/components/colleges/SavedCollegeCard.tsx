@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import Link from 'next/link';
 import type { BookmarkStatus, SavedCollegeView } from '../../lib/wishlist-api';
+import { collegeImageSrc, onCollegeImageError } from '../../lib/college-image';
 
 const STATUS_OPTIONS: { value: BookmarkStatus; label: string }[] = [
   { value: 'dream', label: 'Dream' },
@@ -39,6 +40,7 @@ export function SavedCollegeCard({
   const latestPlacement = college.placementSummary?.[college.placementSummary.length - 1];
   const hasHostel = college.hostelInfo?.boysHostel || college.hostelInfo?.girlsHostel;
   const primaryCourse = college.courses?.[0];
+  const href = `/colleges/${college.slug}`;
 
   const submitNote = (e: React.FormEvent) => {
     e.preventDefault();
@@ -48,18 +50,43 @@ export function SavedCollegeCard({
   };
 
   return (
-    <div className="card-editorial colleges-card wishlist-card">
+    <div className="card-editorial colleges-card wishlist-card colleges-card--clickable" style={{ position: 'relative' }}>
+
+      {/* Full-card overlay link — interactive controls sit above via z-index:2 */}
+      <Link
+        href={href}
+        className="colleges-card-overlay-link"
+        aria-label={`View details for ${college.name}`}
+        tabIndex={0}
+      />
+
       <div className="colleges-card-banner">
-        <img src={college.bannerImage} alt="" loading="lazy" className="colleges-card-banner-img" />
+        <img
+          src={collegeImageSrc(college.bannerImage)}
+          onError={onCollegeImageError}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="colleges-card-banner-img"
+        />
         <div className="colleges-card-banner-overlay" />
-        <img src={college.logo} alt={`${college.name} logo`} loading="lazy" className="colleges-card-logo" />
+        {college.logo && <img src={college.logo} alt={`${college.name} logo`} loading="lazy" className="colleges-card-logo" />}
 
         <div className="colleges-card-badges-top">
           {college.accreditation?.nirfRank && <span className="colleges-badge colleges-badge-dark">NIRF #{college.accreditation.nirfRank}</span>}
           <span className="colleges-badge colleges-badge-accent">AI Score {enrichment.aiRecommendationScore}</span>
         </div>
 
-        <button type="button" className="colleges-card-favorite" aria-pressed onClick={() => onRemove(item.collegeId)} aria-label={`Remove ${college.name} from wishlist`} title="Remove from wishlist">
+        {/* Remove button — absolutely positioned by CSS (.colleges-card-favorite).
+            e.stopPropagation() prevents the overlay link from also firing. */}
+        <button
+          type="button"
+          className="colleges-card-favorite"
+          aria-pressed
+          onClick={(e) => { e.preventDefault(); e.stopPropagation(); onRemove(item.collegeId); }}
+          aria-label={`Remove ${college.name} from wishlist`}
+          title="Remove from wishlist"
+        >
           ❤️
         </button>
       </div>
@@ -73,7 +100,8 @@ export function SavedCollegeCard({
           📍 {college.city}{college.district ? `, ${college.district}` : ''} • {primaryCourse?.name ?? 'Multiple courses'}
         </span>
 
-        <div className="wishlist-status-row" role="radiogroup" aria-label="Bookmark status">
+        {/* Status chips — raised above overlay link */}
+        <div className="wishlist-status-row" role="radiogroup" aria-label="Bookmark status" style={{ position: 'relative', zIndex: 2 }}>
           {STATUS_OPTIONS.map((opt) => (
             <button
               key={opt.value}
@@ -120,7 +148,8 @@ export function SavedCollegeCard({
           )}
         </div>
 
-        <div className="wishlist-notes">
+        {/* Notes section — raised above overlay link */}
+        <div className="wishlist-notes" style={{ position: 'relative', zIndex: 2 }}>
           <button type="button" className="wishlist-notes-toggle" onClick={() => setNotesOpen((v) => !v)}>
             📝 Notes ({item.notes.length}) {notesOpen ? '▲' : '▼'}
           </button>
@@ -146,8 +175,9 @@ export function SavedCollegeCard({
           )}
         </div>
 
-        <div className="wishlist-card-actions">
-          <Link href={`/colleges/${college.slug}`} className="btn-editorial-primary colleges-card-cta wishlist-action-primary">
+        {/* Actions — raised above overlay link */}
+        <div className="wishlist-card-actions" style={{ position: 'relative', zIndex: 2 }}>
+          <Link href={href} className="btn-editorial-primary colleges-card-cta wishlist-action-primary">
             View Details
           </Link>
           <div className="wishlist-action-row">

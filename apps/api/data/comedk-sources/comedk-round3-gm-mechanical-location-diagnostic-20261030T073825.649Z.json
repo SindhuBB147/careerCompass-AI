@@ -1,0 +1,239 @@
+{
+  "reportType": "read-only local source diagnostic",
+  "generatedAt": "2026-10-30T07:38:25.649Z",
+  "verificationScope": "Official local PDF only; no MongoDB or live API query was performed.",
+  "source": {
+    "file": "COMEDK_2024_Round3.pdf",
+    "officialUrl": "https://www.comedk.org/uploads/Engineering-Cut-off-Ranks-after-Round-3-Allotment-Notified-on-09.09.24.pdf",
+    "year": 2024,
+    "round": 3,
+    "seatType": "GM",
+    "parsedPages": 45,
+    "parsedSourceRows": 1308,
+    "eligibleCutoffRecordCount": 16,
+    "locationCount": 3,
+    "excludedBagalkotRecordCount": 0
+  },
+  "branchSelection": {
+    "preferredCourseGroup": "Mechanical / Manufacturing / Automation",
+    "matchedSourceBranchNames": [
+      "Automation & Robotics Engineering",
+      "Mechanical Engineering",
+      "Mechatronics Engineering",
+      "Robotics & Artificial Intelligence"
+    ],
+    "rule": "Count only PDF cutoff branch names containing mechanical, manufacturing, automation, mechatronics or robotics."
+  },
+  "locations": [
+    {
+      "city": "Bengaluru",
+      "cutoffRecordCount": 12,
+      "uniqueCollegeCount": 10,
+      "branchCounts": {
+        "Mechanical Engineering": 8,
+        "Mechatronics Engineering": 1,
+        "Robotics & Artificial Intelligence": 3
+      },
+      "records": [
+        {
+          "collegeCode": "E019",
+          "collegeName": "Bangalore Institute of Technology-V V Puram, Bengaluru",
+          "branchCode": "ME",
+          "branchName": "Mechanical Engineering",
+          "closingRank": 84619,
+          "city": "Bengaluru",
+          "place": "V V Puram",
+          "pdfPage": 36
+        },
+        {
+          "collegeCode": "E027",
+          "collegeName": "BMS College of Engineering-Basavanagudi, Bengaluru",
+          "branchCode": "ME",
+          "branchName": "Mechanical Engineering",
+          "closingRank": 25036,
+          "city": "Bengaluru",
+          "place": "Basavanagudi",
+          "pdfPage": 36
+        },
+        {
+          "collegeCode": "E028",
+          "collegeName": "BMS Institute of Technology and Management-Yelahanka, Bengaluru",
+          "branchCode": "ME",
+          "branchName": "Mechanical Engineering",
+          "closingRank": 93438,
+          "city": "Bengaluru",
+          "place": "Yelahanka",
+          "pdfPage": 36
+        },
+        {
+          "collegeCode": "E040",
+          "collegeName": "Dayananda Sagar College of Engineering-Kumaraswamy Layout, Bengaluru",
+          "branchCode": "ME",
+          "branchName": "Mechanical Engineering",
+          "closingRank": 99998,
+          "city": "Bengaluru",
+          "place": "Kumaraswamy Layout",
+          "pdfPage": 36
+        },
+        {
+          "collegeCode": "E077",
+          "collegeName": "M.S. Ramaiah Institute of Technology-MSR Nagar, Bengaluru",
+          "branchCode": "ME",
+          "branchName": "Mechanical Engineering",
+          "closingRank": 28132,
+          "city": "Bengaluru",
+          "place": "MSR Nagar",
+          "pdfPage": 38
+        },
+        {
+          "collegeCode": "E086",
+          "collegeName": "Nitte Meenakshi Institute of Technology-Yelahanka, Bengaluru",
+          "branchCode": "ME",
+          "branchName": "Mechanical Engineering",
+          "closingRank": 77414,
+          "city": "Bengaluru",
+          "place": "Yelahanka",
+          "pdfPage": 38
+        },
+        {
+          "collegeCode": "E095",
+          "collegeName": "R V College of Engineering-Mysore Road, Bengaluru",
+          "branchCode": "ME",
+          "branchName": "Mechanical Engineering",
+          "closingRank": 10449,
+          "city": "Bengaluru",
+          "place": "Mysore Road",
+          "pdfPage": 38
+        },
+        {
+          "collegeCode": "E145",
+          "collegeName": "Vemana Institute of Technology-Koramangala, Bengaluru",
+          "branchCode": "ME",
+          "branchName": "Mechanical Engineering",
+          "closingRank": 91553,
+          "city": "Bengaluru",
+          "place": "Koramangala",
+          "pdfPage": 39
+        },
+        {
+          "collegeCode": "E164",
+          "collegeName": "Reva University-Yelahanka, Bengaluru",
+          "branchCode": "MT",
+          "branchName": "Mechatronics Engineering",
+          "closingRank": 65537,
+          "city": "Bengaluru",
+          "place": "Yelahanka",
+          "pdfPage": 39
+        },
+        {
+          "collegeCode": "E019",
+          "collegeName": "Bangalore Institute of Technology-V V Puram, Bengaluru",
+          "branchCode": "RI",
+          "branchName": "Robotics & Artificial Intelligence",
+          "closingRank": 23115,
+          "city": "Bengaluru",
+          "place": "V V Puram",
+          "pdfPage": 41
+        },
+        {
+          "collegeCode": "E040",
+          "collegeName": "Dayananda Sagar College of Engineering-Kumaraswamy Layout, Bengaluru",
+          "branchCode": "RI",
+          "branchName": "Robotics & Artificial Intelligence",
+          "closingRank": 11500,
+          "city": "Bengaluru",
+          "place": "Kumaraswamy Layout",
+          "pdfPage": 41
+        },
+        {
+          "collegeCode": "E126",
+          "collegeName": "Sir M.Visvesvaraya Institute of Technology-Yelahanka, Bengaluru",
+          "branchCode": "RI",
+          "branchName": "Robotics & Artificial Intelligence",
+          "closingRank": 55861,
+          "city": "Bengaluru",
+          "place": "Yelahanka",
+          "pdfPage": 44
+        }
+      ]
+    },
+    {
+      "city": "Hubballi",
+      "cutoffRecordCount": 2,
+      "uniqueCollegeCount": 1,
+      "branchCounts": {
+        "Automation & Robotics Engineering": 1,
+        "Mechanical Engineering": 1
+      },
+      "records": [
+        {
+          "collegeCode": "E016",
+          "collegeName": "KLE Technological University Formerly known as BVBCET-Vidyanagar, Hubballi",
+          "branchCode": "AR",
+          "branchName": "Automation & Robotics Engineering",
+          "closingRank": 92848,
+          "city": "Hubballi",
+          "place": "Vidyanagar",
+          "pdfPage": 1
+        },
+        {
+          "collegeCode": "E016",
+          "collegeName": "KLE Technological University Formerly known as BVBCET-Vidyanagar, Hubballi",
+          "branchCode": "ME",
+          "branchName": "Mechanical Engineering",
+          "closingRank": 89867,
+          "city": "Hubballi",
+          "place": "Vidyanagar",
+          "pdfPage": 36
+        }
+      ]
+    },
+    {
+      "city": "Mysuru",
+      "cutoffRecordCount": 2,
+      "uniqueCollegeCount": 2,
+      "branchCounts": {
+        "Mechanical Engineering": 2
+      },
+      "records": [
+        {
+          "collegeCode": "E061",
+          "collegeName": "JSS Science and Technology University-Mysuru",
+          "branchCode": "ME",
+          "branchName": "Mechanical Engineering",
+          "closingRank": 77186,
+          "city": "Mysuru",
+          "place": null,
+          "pdfPage": 37
+        },
+        {
+          "collegeCode": "E142",
+          "collegeName": "The National Institute of Engineering South Campus-Mananthavady Road, Mysuru",
+          "branchCode": "ME",
+          "branchName": "Mechanical Engineering",
+          "closingRank": 95259,
+          "city": "Mysuru",
+          "place": "Mananthavady Road",
+          "pdfPage": 39
+        }
+      ]
+    }
+  ],
+  "sampleRecommendation": {
+    "collegeCode": "E095",
+    "collegeName": "R V College of Engineering-Mysore Road, Bengaluru",
+    "city": "Bengaluru",
+    "locationDetail": "Mysore Road",
+    "branchCode": "ME",
+    "branchName": "Mechanical Engineering",
+    "seatType": "GM",
+    "year": 2024,
+    "round": 3,
+    "closingRank": 10449,
+    "demonstrationStudentRank": 10000,
+    "rankComparison": "Student rank 10,000 is numerically better than the historical closing rank 10,449.",
+    "probabilityPercent": null,
+    "interpretation": "Source-supported historical rank comparison only; no admission probability or live database availability is claimed."
+  },
+  "bagalkotExplanation": "No Round 3 GM source cutoff cell in the selected branch group has Bagalkot/Bagalkote as its source city. The official source therefore supports zero results for that location combination."
+}

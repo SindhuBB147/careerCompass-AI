@@ -33,7 +33,7 @@ export function SkillsResourcesView({ phases }: { phases: PhaseInstance[] }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '32px' }}>
       <div>
-        <h3 className="font-serif" style={{ fontSize: '22px', marginBottom: '12px' }}>Skills You've Built</h3>
+        <h3 className="font-serif" style={{ fontSize: '22px', marginBottom: '12px' }}>Skills You&apos;ve Built</h3>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
           {skillGroups.known.length === 0 && <p className="text-body">None yet — complete a skill milestone to see it here.</p>}
           {skillGroups.known.map(s => <span key={s} className="roadmap-chip" data-tone="done">{s}</span>)}

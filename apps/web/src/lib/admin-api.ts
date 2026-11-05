@@ -3,7 +3,7 @@
 // admin pages read it from AdminAuthContext rather than a global store.
 
 import { apiClient } from './api-client';
-import type { College, Course, PlacementEntry, SearchCollegesResult, SearchCollegesParams } from './colleges-api';
+import type { College, Course, GalleryItem, ImageVerificationStatus, PlacementEntry, SearchCollegesResult, SearchCollegesParams, SeatMatrix } from './colleges-api';
 
 function buildQuery(params: object): string {
   const search = new URLSearchParams();
@@ -18,6 +18,7 @@ function buildQuery(params: object): string {
 // ── Colleges ──────────────────────────────────────────────────────────────────
 
 export interface CreateCollegeInput {
+  collegeId?: string;
   name: string;
   state: string;
   city?: string;
@@ -29,9 +30,17 @@ export interface CreateCollegeInput {
   logo?: string;
   description?: string;
   highlights?: string[];
+  latitude?: number;
+  longitude?: number;
   accreditation?: { naac?: string; nbaCourses?: string[]; nirfRank?: number };
   contact?: { website?: string; email?: string; phone?: string; address?: string };
-  hostelInfo?: { boysHostel?: boolean; girlsHostel?: boolean; capacity?: number; messDetails?: string; amenities?: string[] };
+  feeBreakdown?: { tuitionFee?: number; hostelFee?: number; messFee?: number; otherCharges?: number; totalAnnualFee?: number; academicYear?: string };
+  hostelInfo?: {
+    boysHostel?: boolean; girlsHostel?: boolean; capacity?: number; messDetails?: string; amenities?: string[];
+    roomTypes?: string[]; hostelFeePerYear?: number; hostelFeeAcademicYear?: string;
+  };
+  campus?: { description?: string; architectureHighlights?: string[]; facilities?: string[] };
+  admissionRoutes?: Array<{ route: string; eligibility?: string; process?: string }>;
 }
 
 export const adminCollegesApi = {
@@ -40,7 +49,13 @@ export const adminCollegesApi = {
   create: (token: string, dto: CreateCollegeInput) => apiClient.post<College>('/admin/colleges', dto, token),
   update: (token: string, id: string, dto: Partial<CreateCollegeInput> & { isVerified?: boolean }) =>
     apiClient.patch<College>(`/admin/colleges/${id}`, dto, token),
-  remove: (token: string, id: string) => apiClient.del<{ deleted: boolean }>(`/admin/colleges/${id}`, token),
+  // "delete" archives server-side (soft-delete) — courses/seats/cutoffs/images
+  // stay attached, the college just drops out of default search/public listing.
+  // Guarded by @RequireReauth() — pass a reauthToken from adminSecurityApi.reauth()
+  // once the caller has one; omit it to let the 401 REAUTH_REQUIRED surface first.
+  archive: (token: string, id: string, reauthToken?: string) =>
+    apiClient.del<{ archived: boolean }>(`/admin/colleges/${id}`, token, reauthToken),
+  restore: (token: string, id: string) => apiClient.post<College>(`/admin/colleges/${id}/restore`, undefined, token),
 
   addCourse: (token: string, collegeId: string, dto: Partial<Course> & { courseId: string; name: string; degreeType: string; intake: number; examsAccepted: string[] }) =>
     apiClient.post<Course>(`/admin/colleges/${collegeId}/courses`, dto, token),
@@ -50,23 +65,93 @@ export const adminCollegesApi = {
     apiClient.del<{ deleted: boolean }>(`/admin/colleges/${collegeId}/courses/${courseId}`, token),
   updateCourseFee: (token: string, collegeId: string, courseId: string, feePerYear: number) =>
     apiClient.patch<Course>(`/admin/colleges/${collegeId}/courses/${courseId}/fee`, { feePerYear }, token),
+  updateSeatMatrix: (token: string, collegeId: string, courseId: string, dto: SeatMatrix) =>
+    apiClient.patch<Course>(`/admin/colleges/${collegeId}/courses/${courseId}/seat-matrix`, dto, token),
 
   addPlacement: (token: string, collegeId: string, dto: PlacementEntry) =>
     apiClient.post<PlacementEntry>(`/admin/colleges/${collegeId}/placement`, dto, token),
   updatePlacement: (token: string, collegeId: string, year: number, dto: Partial<PlacementEntry>) =>
     apiClient.patch<PlacementEntry>(`/admin/colleges/${collegeId}/placement/${year}`, dto, token),
+
+  // ── Images / Gallery ────────────────────────────────────────────────────────
+  addImage: (token: string, collegeId: string, dto: AddImageInput) =>
+    apiClient.post<GalleryItem>(`/admin/colleges/${collegeId}/images`, dto, token),
+  updateImage: (token: string, collegeId: string, imageId: string, dto: Partial<AddImageInput>) =>
+    apiClient.patch<GalleryItem>(`/admin/colleges/${collegeId}/images/${imageId}`, dto, token),
+  removeImage: (token: string, collegeId: string, imageId: string) =>
+    apiClient.del<{ deleted: boolean }>(`/admin/colleges/${collegeId}/images/${imageId}`, token),
+  setPrimaryImage: (token: string, collegeId: string, imageId: string) =>
+    apiClient.post<GalleryItem>(`/admin/colleges/${collegeId}/images/${imageId}/primary`, undefined, token),
+  verifyImage: (token: string, collegeId: string, imageId: string) =>
+    apiClient.post<GalleryItem>(`/admin/colleges/${collegeId}/images/${imageId}/verify`, undefined, token),
+  rejectImage: (token: string, collegeId: string, imageId: string) =>
+    apiClient.post<GalleryItem>(`/admin/colleges/${collegeId}/images/${imageId}/reject`, undefined, token),
+  reorderImages: (token: string, collegeId: string, orderedIds: string[]) =>
+    apiClient.patch<GalleryItem[]>(`/admin/colleges/${collegeId}/images/reorder`, { orderedIds }, token),
+  importImages: (token: string) =>
+    apiClient.post<{ totalProcessed: number; updatedCount: number; skippedCount: number; missingCount: number }>('/admin/colleges/import/images', undefined, token),
 };
+
+export interface AddImageInput {
+  category: GalleryItem['category'];
+  url: string;
+  title: string;
+  thumbnailUrl?: string;
+  altText?: string;
+  sourceUrl?: string;
+  sourceName?: string;
+  verificationStatus?: ImageVerificationStatus;
+  setPrimary?: boolean;
+}
 
 // ── Cutoffs ───────────────────────────────────────────────────────────────────
 
 export interface BulkCutoffRow {
-  collegeId: string; courseId: string; examCode: string; year: number; round: number; category: string;
-  openingRank?: number; closingRank: number; seatsAvailable?: number;
+  collegeId: string; courseId: string; courseName?: string; examCode: string; year: number; round: number; category: string;
+  branch?: string; closingRank: number;
+  status?: 'verified' | 'needs_review' | 'imported' | 'archived' | 'invalid';
 }
 
+export type RejectReasonCode = 'missing_fields' | 'unmatched_exam' | 'unmatched_college' | 'unmatched_course' | 'archived_conflict' | 'other';
+
 export interface BulkUploadReport {
+  importId: string;
   totalRows: number; accepted: number; rejected: number; conflictsCreated: number;
-  rejectedRows: Array<{ row: number; reason: string }>;
+  rejectedRows: Array<{ row: number; reason: string; reasonCode: RejectReasonCode }>;
+}
+
+export type RowPreviewStatus = 'valid' | 'needs_review' | 'invalid' | 'unmatched_college' | 'unmatched_course';
+
+export interface RowPreview {
+  row: number;
+  status: RowPreviewStatus;
+  collegeId?: string;
+  collegeName?: string;
+  courseId?: string;
+  courseName?: string;
+  examCode?: string;
+  year?: number;
+  round?: number;
+  category?: string;
+  closingRank?: number;
+  action?: 'create' | 'update' | 'conflict';
+  reason?: string;
+  reasonCode?: RejectReasonCode;
+}
+
+export interface ValidateRowsResult {
+  summary: Record<RowPreviewStatus, number> & { total: number };
+  rows: RowPreview[];
+}
+
+export interface ParsedFileResult {
+  headers: string[];
+  rows: Record<string, string>[];
+}
+
+export interface CutoffImportLog {
+  importId: string; fileName: string; totalRows: number; insertedCount: number; updatedCount: number; failedCount: number;
+  errorLog: string[]; status: 'completed' | 'failed' | 'rolled_back'; uploadedBy: string; createdAt: string; affectedCutoffIds?: string[];
 }
 
 export interface CutoffConflict {
@@ -75,12 +160,56 @@ export interface CutoffConflict {
   status: 'open' | 'resolved'; resolvedValue?: number; resolvedBy?: string; createdAt: string;
 }
 
+export type CutoffStatus = 'verified' | 'needs_review' | 'imported' | 'archived' | 'invalid';
+
+export interface CutoffDashboardStats {
+  totalRecords: number;
+  totalCollegesWithCutoffs: number;
+  totalCoursesWithCutoffs: number;
+  kcetRecords: number;
+  comedkRecords: number;
+  neetRecords: number;
+  otherExamRecords: number;
+  latestAcademicYear: number | null;
+  latestImport: { importId: string; fileName: string; uploadedBy: string; createdAt: string } | null;
+  recordsRequiringReview: number;
+  reviewSample: Array<{
+    id: string; collegeId: string; collegeName: string; courseId: string; courseName?: string;
+    examCode: string; year: number; category: string; closingRank: number;
+  }>;
+}
+
 export const adminCutoffsApi = {
-  bulkUpload: (token: string, rows: BulkCutoffRow[]) =>
-    apiClient.post<BulkUploadReport>('/admin/cutoffs/bulk-upload', { rows }, token),
+  parseFile: (token: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return apiClient.postForm<ParsedFileResult>('/admin/cutoffs/parse-file', form, token);
+  },
+  validateRows: (token: string, rows: BulkCutoffRow[]) =>
+    apiClient.post<ValidateRowsResult>('/admin/cutoffs/bulk-upload/validate', { rows }, token),
+  bulkUpload: (token: string, rows: BulkCutoffRow[], fileName?: string, overwriteExisting = true) =>
+    apiClient.post<BulkUploadReport>('/admin/cutoffs/bulk-upload', { rows, fileName, overwriteExisting }, token),
+  importFile: (token: string, rows: BulkCutoffRow[], fileName?: string, overwriteExisting = true) =>
+    apiClient.post<BulkUploadReport>('/admin/cutoffs/import', { rows, fileName, overwriteExisting }, token),
+  listImports: (token: string) =>
+    apiClient.get<{ imports: CutoffImportLog[] }>('/admin/cutoffs/imports', token),
+  rollbackImport: (token: string, importId: string) =>
+    apiClient.post<{ success: boolean; importId: string; rolledBackCount: number }>(`/admin/cutoffs/imports/${importId}/rollback`, undefined, token),
   listConflicts: (token: string) => apiClient.get<{ conflicts: CutoffConflict[] } | CutoffConflict[]>('/admin/cutoffs/conflicts', token),
   resolveConflict: (token: string, conflictId: string, resolvedValue: number) =>
     apiClient.patch<{ conflictId: string; status: string }>(`/admin/cutoffs/conflicts/${conflictId}/resolve`, { resolvedValue }, token),
+  create: (token: string, row: BulkCutoffRow) =>
+    apiClient.post<BulkCutoffRow>('/admin/cutoffs', row, token),
+  update: (token: string, id: string, dto: Partial<BulkCutoffRow>) =>
+    apiClient.put<BulkCutoffRow>(`/admin/cutoffs/${id}`, dto, token),
+  delete: (token: string, id: string) =>
+    apiClient.del<{ success: boolean; id: string }>(`/admin/cutoffs/${id}`, token),
+  bulkDelete: (token: string, ids: string[]) =>
+    apiClient.post<{ success: boolean; deletedCount: number }>('/admin/cutoffs/bulk-delete', { ids }, token),
+  setStatus: (token: string, id: string, status: CutoffStatus) =>
+    apiClient.patch<BulkCutoffRow>(`/admin/cutoffs/${id}/status`, { status }, token),
+  getDashboard: (token: string) =>
+    apiClient.get<CutoffDashboardStats>('/admin/cutoffs/dashboard', token),
 };
 
 // ── Scholarships ──────────────────────────────────────────────────────────────
@@ -220,6 +349,11 @@ export interface SecurityAnalytics {
 }
 
 export const adminSecurityApi = {
+  // Step-up auth for @RequireReauth()-guarded actions (archive college, delete
+  // admin, force-disable a user, …). Returns a short-lived reauthToken to pass
+  // as the extra arg on the guarded call.
+  reauth: (token: string, currentPassword: string) =>
+    apiClient.post<{ reauthToken: string }>('/security/reauth', { currentPassword }, token),
   failedLogins: (token: string, page = 1, limit = 50) =>
     apiClient.get<{ entries: LoginHistoryRow[]; totalResults: number }>(`/admin/security/failed-logins${buildQuery({ page, limit })}`, token),
   suspiciousLogins: (token: string, page = 1, limit = 50) =>
@@ -286,8 +420,48 @@ export interface WishlistAnalytics {
   bookmarkStatusBreakdown: Array<{ status: string; count: number }>;
 }
 
+export interface AdminSavedCollegeRow {
+  id: string;
+  userId: string;
+  studentName: string;
+  studentEmail: string | null;
+  collegeId: string;
+  collegeName: string;
+  collegeCode: string | null;
+  city: string | null;
+  district: string | null;
+  status: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface AdminSavedCollegeListParams {
+  q?: string;
+  status?: string;
+  state?: string;
+  district?: string;
+  collegeType?: string;
+  dateFrom?: string;
+  dateTo?: string;
+  sortBy?: 'newest' | 'oldest' | 'college_asc' | 'college_desc' | 'student_asc' | 'student_desc';
+  page?: number;
+  limit?: number;
+}
+
+export interface AdminSavedCollegeListResult {
+  records: AdminSavedCollegeRow[];
+  totalResults: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
 export const adminWishlistApi = {
   analytics: (token: string) => apiClient.get<WishlistAnalytics>('/admin/wishlist/analytics', token),
+  list: (token: string, params: AdminSavedCollegeListParams) =>
+    apiClient.get<AdminSavedCollegeListResult>(`/admin/wishlist${buildQuery(params)}`, token),
+  remove: (token: string, userId: string, collegeId: string) =>
+    apiClient.del<{ success: boolean; userId: string; collegeId: string }>(`/admin/wishlist/${userId}/${collegeId}`, token),
 };
 
 // ── Career Roadmap Templates ────────────────────────────────────────────────
@@ -357,4 +531,68 @@ export const adminLlmProviderApi = {
   get: (token: string) => apiClient.get<LlmProviderSettings>('/admin/ai-counsellor/llm-provider', token),
   set: (token: string, provider: string) =>
     apiClient.put<LlmProviderSettings>('/admin/ai-counsellor/llm-provider', { provider }, token),
+};
+
+// ── Knowledge Base (RAG pipeline document management) ──────────────────────
+
+export interface KnowledgeDocument {
+  id: string;
+  title: string;
+  doc_type: string;
+  status: string;
+  chunk_count: number;
+  embedding_model: string | null;
+  source_filename: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface KnowledgeUsageSummary {
+  totalRequests: number;
+  avgConfidence: number | null;
+  avgLatencyMs: number | null;
+  lowConfidenceRate: number;
+  erroredRate: number;
+  totalTokensIn: number;
+  totalTokensOut: number;
+  totalCostUsd: number;
+  avgCostPerRequest: number;
+  byIntent: Array<{ intent: string; count: number }>;
+}
+
+export interface KnowledgeCategory {
+  code: string;
+  label: string;
+  description: string | null;
+}
+
+export interface KnowledgeChunkSummary {
+  chunk_id: string;
+  chunk_index: number;
+  snippet: string;
+  page_number: number | null;
+  page_range: string | null;
+}
+
+export const adminKnowledgeApi = {
+  status: (token: string) =>
+    apiClient.get<{ documents: KnowledgeDocument[]; total_chunks: number }>('/admin/ai-counsellor/knowledge/status', token),
+  usage: (token: string) => apiClient.get<KnowledgeUsageSummary>('/admin/ai-counsellor/usage', token),
+  categories: (token: string) =>
+    apiClient.get<{ categories: KnowledgeCategory[] }>('/admin/ai-counsellor/knowledge/categories', token),
+  chunks: (token: string, documentId: string) =>
+    apiClient.get<{ document_id: string; chunks: KnowledgeChunkSummary[] }>(`/admin/ai-counsellor/knowledge/${documentId}/chunks`, token),
+  upload: (token: string, file: File, docType: string, title?: string) => {
+    const form = new FormData();
+    form.append('file', file);
+    const params = new URLSearchParams({ docType });
+    if (title?.trim()) params.set('title', title.trim());
+    return apiClient.postForm<{ title: string; status: string; chunk_count: number; reused_existing: boolean }>(
+      `/admin/ai-counsellor/knowledge/upload?${params.toString()}`, form, token,
+    );
+  },
+  reindex: (token: string, documentId?: string) =>
+    apiClient.post(`/admin/ai-counsellor/knowledge/reindex${documentId ? `?documentId=${documentId}` : ''}`, undefined, token),
+  remove: (token: string, documentId: string) =>
+    apiClient.del<{ documentId: string; deleted: boolean }>(`/admin/ai-counsellor/knowledge/${documentId}`, token),
 };

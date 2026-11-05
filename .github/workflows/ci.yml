@@ -96,6 +96,27 @@ jobs:
     name: AI Service — Test
     runs-on: ubuntu-latest
 
+    # Matches docker-compose.yml's `postgres` service image and port offset
+    # (5433 here vs. 5434 there — both map to the container's 5432; 5433 is
+    # what tests/conftest.py's DATABASE_URL default already expects). Most
+    # of the test suite (vectorstore, document_processor, retriever,
+    # reranker, rag_accuracy, prompt_template_store, provider_resolver,
+    # main_pipeline, migrate) needs a live DB — this was previously missing
+    # entirely, so those modules could not have been passing in CI.
+    services:
+      postgres:
+        image: pgvector/pgvector:pg17
+        ports: ['5433:5432']
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: career_compass_rag_test
+        options: >-
+          --health-cmd pg_isready
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
+
     steps:
       - uses: actions/checkout@v4
 
@@ -112,3 +133,5 @@ jobs:
       - name: Run tests
         working-directory: apps/ai-service
         run: pytest tests
+        env:
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5433/career_compass_rag_test

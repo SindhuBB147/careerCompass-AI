@@ -14,7 +14,7 @@ EMB = LocalHashEmbeddingProvider(dimension=1536)
 
 
 async def _seed_document(pool, title: str, text: str, doc_type: str = "faq"):
-    doc = await upsert_document(
+    doc, _ = await upsert_document(
         pool, title=title, doc_type=doc_type, source_filename=f"{title}.txt",
         content_hash=f"hash-{title}", content=text, metadata={}, uploaded_by="test",
     )
@@ -52,16 +52,38 @@ async def test_doc_type_filter_excludes_other_types(pool):
 
 
 async def test_content_hash_dedup_returns_existing_document(pool):
-    doc = await upsert_document(
+    doc, was_inserted = await upsert_document(
         pool, title="Dup Test", doc_type="faq", source_filename="dup.txt",
         content_hash="same-hash-123", content="some content", metadata={}, uploaded_by="test",
     )
+    assert was_inserted is True
     fetched = await get_document_by_hash(pool, "same-hash-123")
     assert fetched is not None
     assert str(fetched["id"]) == str(doc["id"])
 
     missing = await get_document_by_hash(pool, "does-not-exist")
     assert missing is None
+
+
+async def test_upsert_document_conflict_backstop_returns_existing_row(pool):
+    """Simulates the losing side of a concurrent-upload race: a second
+    upsert_document() call for a content_hash that already exists must
+    return the winner's row (was_inserted=False), not raise a unique
+    violation — the partial unique index on content_hash is the real
+    dedup guarantee; get_document_by_hash() is only a pre-check.
+    """
+    first, first_inserted = await upsert_document(
+        pool, title="Race A", doc_type="faq", source_filename="a.txt",
+        content_hash="race-hash", content="content", metadata={}, uploaded_by="test",
+    )
+    assert first_inserted is True
+
+    second, second_inserted = await upsert_document(
+        pool, title="Race B", doc_type="faq", source_filename="b.txt",
+        content_hash="race-hash", content="content", metadata={}, uploaded_by="test",
+    )
+    assert second_inserted is False
+    assert str(second["id"]) == str(first["id"])
 
 
 async def test_delete_document_cascades_chunks(pool):

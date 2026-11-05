@@ -1,81 +1,150 @@
 'use client';
+
 import Link from 'next/link';
-import { formatCurrency as formatCurrencyShared } from '@career-compass/utils';
-import { PROBABILITY_COLORS } from '../constants';
+import { useState } from 'react';
 import type { RankedCollegeResult } from '../types';
+import type { ExamCode } from '../constants';
+import styles from '../prediction.module.css';
 
 interface Props {
   result: RankedCollegeResult;
+  examCode: ExamCode;
   selected: boolean;
   onToggleCompare: (collegeId: string) => void;
   compareDisabled: boolean;
 }
 
-const formatCurrency = (n: number | null) => n === null ? '—' : formatCurrencyShared(n);
-const formatRank = (n: number | null) => n === null ? '—' : `#${n.toLocaleString('en-IN')}`;
+type CollegeTab = 'Overview' | 'Branch Predictions' | 'Cutoff History';
+type BranchEntry = NonNullable<RankedCollegeResult['branches']>[number];
 
-export function ResultCard({ result, selected, onToggleCompare, compareDisabled }: Props) {
-  const color = PROBABILITY_COLORS[result.probabilityLevel] ?? 'var(--text-primary)';
+function comparableCutoffs(branch: BranchEntry) {
+  const byYear = new Map<number, (typeof branch.historicalCutoffs)[number]>();
+  for (const cutoff of branch.historicalCutoffs) {
+    const current = byYear.get(cutoff.year);
+    if (!current || cutoff.round > current.round) byYear.set(cutoff.year, cutoff);
+  }
+  return Array.from(byYear.values());
+}
+
+function historicalFit(branch: BranchEntry, fallbackRank: number) {
+  const cutoffs = comparableCutoffs(branch);
+  const rank = branch.studentRank ?? fallbackRank;
+  const fits = cutoffs.filter(cutoff => rank <= cutoff.closingRank).length;
+  const rate = cutoffs.length ? fits / cutoffs.length : -1;
+  const label = cutoffs.length < 2 ? 'Insufficient historical evidence'
+    : rate >= 0.75 ? 'Strong historical rank fit'
+      : rate > 0 ? 'Moderate historical rank fit' : 'Lower historical rank fit';
+  return { cutoffs, fits, rate, label };
+}
+
+export function ResultCard({ result, examCode, selected, onToggleCompare, compareDisabled }: Props) {
+  const [activeTab, setActiveTab] = useState<CollegeTab>('Overview');
+  const branches = result.branches ?? [];
+  const detailBranches: BranchEntry[] = branches.length ? branches : [{
+    courseId: result.courseId,
+    courseName: result.courseName,
+    openingRank: result.historicalCutoffs.at(-1)?.openingRank ?? null,
+    studentRank: result.rationale.studentRank,
+    probabilityPercent: result.probabilityPercent,
+    probabilityLevel: result.probabilityLevel,
+    previousYearCutoff: result.previousYearCutoff,
+    dataStatus: result.dataStatus,
+    historicalCutoffs: result.historicalCutoffs,
+  }];
+  const location = [result.city, result.district].filter((value, index, all): value is string => Boolean(value) && all.indexOf(value) === index).join(' · ') || 'Location unavailable';
+  const bestFit = detailBranches.map(branch => historicalFit(branch, result.rationale.studentRank))
+    .sort((a, b) => b.rate - a.rate || b.cutoffs.length - a.cutoffs.length)[0];
+
+  function renderHistory(branch: BranchEntry) {
+    const { cutoffs: comparable, fits, rate, label } = historicalFit(branch, result.rationale.studentRank);
+
+    return (
+      <div className={styles.historyBlock} key={branch.courseId}>
+        <h4>{branch.courseName}</h4>
+        {comparable.length > 0 && <p className={styles.historyFit}>
+          {label}: {fits} of {comparable.length} years{comparable.length >= 2 ? ` (${Math.round(rate * 100)}% historical fit rate)` : ''} · Probability unavailable
+        </p>}
+        {branch.historicalCutoffs.length > 0 ? <ul className={styles.historyList}>
+          {branch.historicalCutoffs.map(cutoff => <li key={[cutoff.year, cutoff.round, cutoff.phase ?? '', cutoff.category, cutoff.sourceBranchCode ?? '', cutoff.openingRank ?? '', cutoff.closingRank].join(':')}>
+            <span>{cutoff.year} · Round {cutoff.round}{cutoff.phase ? ` · Phase ${cutoff.phase}` : ''}</span>
+            <span>{examCode === 'COMEDK' ? 'Seat type' : 'Category'}: {cutoff.category}</span>
+            <span>Opening {cutoff.openingRank == null ? '—' : `#${cutoff.openingRank.toLocaleString('en-IN')}`}</span>
+            <span>Closing #{cutoff.closingRank.toLocaleString('en-IN')}</span>
+          </li>)}
+        </ul> : <p className={styles.noHistory}>No verified cutoff history is available for this branch and filter combination.</p>}
+      </div>
+    );
+  }
 
   return (
-    <div className="card-editorial" style={{ padding: '28px', display: 'flex', gap: '24px', alignItems: 'flex-start' }}>
-      {result.collegeImage && (
-        <img
-          src={result.collegeImage}
-          alt={result.collegeName}
-          style={{ width: '96px', height: '96px', borderRadius: '14px', objectFit: 'cover', flexShrink: 0 }}
-        />
-      )}
-
-      <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '10px' }}>
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-              <span className="badge-editorial">{result.nirfRank ? `NIRF #${result.nirfRank}` : 'NIRF Unranked'}</span>
-              <span className="badge-editorial">{result.collegeType}</span>
-              <span className="badge-editorial">{result.discipline}</span>
-            </div>
-            <h3 className="font-serif" style={{ fontSize: '22px', margin: '10px 0 2px' }}>{result.collegeName}</h3>
-            <p style={{ color: 'var(--accent-blue)', fontWeight: 600, fontSize: '15px', margin: 0 }}>{result.courseName}</p>
-            <p style={{ color: 'var(--text-muted)', fontSize: '13px', margin: '4px 0 0' }}>{result.city}{result.district && result.district !== result.city ? `, ${result.district}` : ''}</p>
-          </div>
-
-          <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '12px', color: 'var(--text-muted)', cursor: compareDisabled && !selected ? 'not-allowed' : 'pointer' }}>
-            <input
-              type="checkbox"
-              checked={selected}
-              disabled={compareDisabled && !selected}
-              onChange={() => onToggleCompare(result.collegeId)}
-            />
-            Compare
-          </label>
+    <article className={'card-editorial ' + styles.resultCard}>
+      <div className={styles.resultHeading}>
+        <div className={styles.resultIdentity}>
+          <div className={styles.resultMeta}><span>{examCode}</span><span>{result.collegeType}</span></div>
+          <h3 className="font-serif">{result.collegeName}</h3>
+          <div className={styles.resultLocation}>{location}</div>
         </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px', backgroundColor: 'var(--bg-main)', padding: '16px 20px', borderRadius: '16px', border: '1px solid var(--border-color)' }}>
-          <div className="font-serif" style={{ fontSize: '32px', color }}>{result.probabilityPercent}%</div>
-          <div>
-            <div style={{ fontSize: '15px', fontWeight: 600, color }}>{result.probabilityLevel} Probability</div>
-            <p style={{ fontSize: '13px', color: 'var(--text-secondary)', margin: '2px 0 0' }}>
-              Expected closing rank {formatRank(result.expectedClosingRank)} · Your rank #{result.rationale.studentRank.toLocaleString('en-IN')}
-            </p>
-          </div>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px', fontSize: '13px' }}>
-          <div><span style={{ color: 'var(--text-muted)' }}>Previous Cutoff:</span> <strong>{formatRank(result.previousYearCutoff)}</strong></div>
-          <div><span style={{ color: 'var(--text-muted)' }}>Fees / yr:</span> <strong>{formatCurrency(result.feePerYear)}</strong></div>
-          <div><span style={{ color: 'var(--text-muted)' }}>Placement Avg:</span> <strong>{result.placementAverage ? `${result.placementAverage} LPA` : '—'}</strong></div>
-          <div><span style={{ color: 'var(--text-muted)' }}>Hostel:</span> <strong>{result.hostelAvailable ? 'Available' : 'Not Available'}</strong></div>
-          <div><span style={{ color: 'var(--text-muted)' }}>Scholarships:</span> <strong>{result.scholarshipsCount} matching</strong></div>
-          <div><span style={{ color: 'var(--text-muted)' }}>Confidence:</span> <strong style={{ textTransform: 'capitalize' }}>{result.rationale.confidenceLevel}</strong></div>
-        </div>
-
-        <div>
-          <Link href={`/colleges/${result.collegeId}`} className="btn-editorial-secondary" style={{ padding: '10px 22px', fontSize: '13px' }}>
-            View Details →
-          </Link>
-        </div>
+        <label className={styles.compareControl}>
+          <input type="checkbox" checked={selected} disabled={compareDisabled && !selected} onChange={() => onToggleCompare(result.collegeId)} />
+          Compare
+        </label>
       </div>
-    </div>
+
+      <div className={styles.resultFooter}>
+        <div className={styles.resultSummary}>
+          <strong>{bestFit?.label ?? 'Insufficient historical evidence'}</strong>
+          <span>{branches.length || 1} relevant branch{(branches.length || 1) === 1 ? '' : 'es'}</span>
+          {bestFit && bestFit.cutoffs.length > 0 && <span>{bestFit.fits} of {bestFit.cutoffs.length} comparable years</span>}
+          {result.previousYearCutoff !== null && <span>Closing #{result.previousYearCutoff.toLocaleString('en-IN')}</span>}
+        </div>
+        <Link href={'/colleges/' + result.collegeId} className="btn-editorial-secondary">View college profile →</Link>
+      </div>
+
+      {result.evidenceStatus === 'unavailable' && <p role="status" className={styles.noEvidence}>
+        College found at this location; verified cutoff evidence is unavailable for the selected filters.
+      </p>}
+
+      {(branches.length > 0 || result.historicalCutoffs.length > 0) && <details className={styles.collegeDetails}>
+        <summary>College details · {branches.length || 1} branch{(branches.length || 1) === 1 ? '' : 'es'}</summary>
+        <div className={styles.collegeTabs} role="tablist" aria-label={`${result.collegeName} details`}>
+          {(['Overview', 'Branch Predictions', 'Cutoff History'] as const).map(tab => <button
+            type="button" role="tab" aria-selected={activeTab === tab} className={activeTab === tab ? styles.activeCollegeTab : styles.collegeTab}
+            key={tab} onClick={() => setActiveTab(tab)}>{tab}
+          </button>)}
+        </div>
+
+        {activeTab === 'Overview' && <div className={styles.overviewGrid} role="tabpanel">
+          <div><span>Location</span><strong>{location}</strong></div>
+          <div><span>College type</span><strong>{result.collegeType || 'Not provided'}</strong></div>
+          <div><span>Relevant branches</span><strong>{branches.length || 1}</strong></div>
+          <div><span>Evidence</span><strong>{result.evidenceStatus === 'verified-cutoff' ? 'Verified cutoff records' : 'No matching cutoff records'}</strong></div>
+          <p>This college offers {branches.length || 1} of your selected {examCode} branch preferences. Historical rank fit compares your rank with matching cutoff records; it is not an admission guarantee.</p>
+        </div>}
+
+        {activeTab === 'Branch Predictions' && <div className={styles.branchCards} role="tabpanel">
+          {detailBranches.map(branch => {
+            const rank = branch.studentRank ?? result.rationale.studentRank;
+            const fit = branch.previousYearCutoff === null ? 'No matching cutoff evidence' : rank <= branch.previousYearCutoff ? 'Within historical closing rank' : 'Outside historical closing rank';
+            return <section className={styles.branchCard} key={branch.courseId}>
+              <h4>{branch.courseName}</h4>
+              <dl>
+                <div><dt>Student rank</dt><dd>#{rank.toLocaleString('en-IN')}</dd></div>
+                <div><dt>Opening rank</dt><dd>{branch.openingRank == null ? '—' : `#${branch.openingRank.toLocaleString('en-IN')}`}</dd></div>
+                <div><dt>Closing rank</dt><dd>{branch.previousYearCutoff == null ? '—' : `#${branch.previousYearCutoff.toLocaleString('en-IN')}`}</dd></div>
+              </dl>
+              <p>{fit}</p>
+              {historicalFit(branch, rank).cutoffs.length >= 2 && <p className={styles.historyFit}>
+                Historical fit rate: {Math.round(historicalFit(branch, rank).rate * 100)}% ({historicalFit(branch, rank).fits} of {historicalFit(branch, rank).cutoffs.length} comparable years)
+              </p>}
+              <span className={styles.probabilityUnavailable}>Probability unavailable</span>
+            </section>;
+          })}
+        </div>}
+
+        {activeTab === 'Cutoff History' && <div className={styles.historyCards} role="tabpanel">
+          {detailBranches.map(renderHistory)}
+        </div>}
+      </details>}
+    </article>
   );
 }

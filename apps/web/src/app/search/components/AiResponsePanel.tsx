@@ -51,7 +51,7 @@ export function AiResponsePanel({ token, query, onPickFollowUp }: Props) {
       <div className="card-editorial smart-search-ai-panel smart-search-ai-panel-error">
         <span className="smart-search-ai-badge">✨ AI Summary</span>
         <p className="text-body" style={{ marginTop: '8px' }}>
-          The AI summary is temporarily unavailable — the results below are still fully accurate, they just don't have a written explanation right now.
+          The AI summary is temporarily unavailable — the results below are still fully accurate, they just don&apos;t have a written explanation right now.
         </p>
       </div>
     );

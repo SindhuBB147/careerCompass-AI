@@ -1,13 +1,15 @@
 import {
-  IsIn, IsInt, IsOptional, IsString, Min, MaxLength, MinLength,
+  IsIn, IsInt, IsOptional, IsString, Min, MaxLength, MinLength, Matches,
 } from 'class-validator';
+import { Transform } from 'class-transformer';
 
 export class StartSessionDto {
   @IsOptional() @IsString() @MaxLength(2000) initialMessage?: string;
 }
 
 export class SendMessageDto {
-  @IsString() @MinLength(1) @MaxLength(2000) content: string;
+  @Transform(({ value }) => typeof value === 'string' ? value.trim() : value)
+  @IsString() @MinLength(1) @MaxLength(2000) @Matches(/\S/, { message: 'Question cannot be empty.' }) content: string;
 }
 
 export class FeedbackDto {
@@ -19,9 +21,12 @@ export class FeedbackDto {
 
 export class KnowledgeUploadQueryDto {
   @IsOptional() @IsString() @MaxLength(200) title?: string;
-  @IsOptional()
-  @IsIn(['brochure', 'admission_rules', 'scholarship_pdf', 'circular', 'placement_report', 'faq', 'general'])
-  docType?: string;
+  // Not an @IsIn() enum — valid values come from the knowledge_categories
+  // DB table (ai-service GET /knowledge/categories), not a hardcoded list
+  // here. An unknown code is still rejected — ai-service's doc_type ->
+  // knowledge_categories FK constraint catches it (main.py's
+  // ForeignKeyViolationError handling).
+  @IsOptional() @IsString() @MaxLength(100) docType?: string;
 }
 
 export class ReindexDto {

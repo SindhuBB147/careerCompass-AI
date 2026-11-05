@@ -60,4 +60,48 @@ describe('CollegeCard', () => {
     );
     expect(screen.getByRole('button', { name: /remove rvce from favorites/i })).toHaveAttribute('aria-pressed', 'true');
   });
+
+  it('renders the full-card overlay link with correct href and aria-label', () => {
+    render(
+      <CollegeCard
+        college={buildCollege()}
+        isFavorite={false} onToggleFavorite={() => {}}
+        isComparing={false} onToggleCompare={() => {}} compareDisabled={false}
+      />,
+    );
+    // The overlay link provides accessible navigation for the entire card
+    const overlayLink = screen.getByRole('link', { name: /view details for rvce/i });
+    expect(overlayLink).toBeInTheDocument();
+    expect(overlayLink).toHaveAttribute('href', '/colleges/rvce');
+  });
+
+  it('clicking the favorite button does not interfere with card navigation link', async () => {
+    const onToggleFavorite = vi.fn();
+    render(
+      <CollegeCard
+        college={buildCollege()}
+        isFavorite={false} onToggleFavorite={onToggleFavorite}
+        isComparing={false} onToggleCompare={() => {}} compareDisabled={false}
+      />,
+    );
+    await userEvent.setup().click(screen.getByRole('button', { name: /add rvce to favorites/i }));
+    // Handler still fires — stopPropagation only blocks the overlay link, not the handler itself
+    expect(onToggleFavorite).toHaveBeenCalledTimes(1);
+    // Overlay link still has correct href after the click (no duplicate nav)
+    const overlayLink = screen.getByRole('link', { name: /view details for rvce/i });
+    expect(overlayLink).toHaveAttribute('href', '/colleges/rvce');
+  });
+
+  it('toggling compare checkbox fires onToggleCompare and does not navigate', async () => {
+    const onToggleCompare = vi.fn();
+    render(
+      <CollegeCard
+        college={buildCollege()}
+        isFavorite={false} onToggleFavorite={() => {}}
+        isComparing={false} onToggleCompare={onToggleCompare} compareDisabled={false}
+      />,
+    );
+    await userEvent.setup().click(screen.getByRole('checkbox', { name: /add rvce to comparison/i }));
+    expect(onToggleCompare).toHaveBeenCalledWith('c1');
+  });
 });

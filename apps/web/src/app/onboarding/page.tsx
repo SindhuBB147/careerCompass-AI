@@ -223,7 +223,7 @@ function OnboardingContent() {
       <div className="container-editorial wizard-shell">
         <div className="wizard-header">
           <span className="auth-eyebrow">Welcome, {user?.name?.split(' ')[0] ?? 'Student'}</span>
-          <h1 className="text-section-title font-serif wizard-title">Let's Build Your Profile</h1>
+          <h1 className="text-section-title font-serif wizard-title">Let&apos;s Build Your Profile</h1>
           <p className="wizard-subtitle">Six quick steps power every prediction, recommendation, and roadmap CareerCompass AI gives you.</p>
         </div>
 

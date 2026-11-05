@@ -161,7 +161,7 @@ export function NotificationBell() {
 
           <div className="notif-bell-list">
             {loading && <p className="notif-bell-empty">Loading…</p>}
-            {!loading && items.length === 0 && <p className="notif-bell-empty">You're all caught up.</p>}
+            {!loading && items.length === 0 && <p className="notif-bell-empty">You&apos;re all caught up.</p>}
             {!loading && items.map(n => (
               <Link
                 key={n.id}

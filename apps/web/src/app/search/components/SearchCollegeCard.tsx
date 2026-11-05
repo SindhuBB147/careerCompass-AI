@@ -3,6 +3,7 @@
 import React from 'react';
 import Link from 'next/link';
 import type { CollegeResultCard } from '../../../lib/search-api';
+import { collegeImageSrc, onCollegeImageError } from '../../../lib/college-image';
 
 function formatLakh(amount: number | null): string {
   if (amount == null) return 'N/A';
@@ -24,10 +25,28 @@ interface SearchCollegeCardProps {
  * colleges-card and card-editorial classes for visual consistency.
  */
 export function SearchCollegeCard({ card, isComparing, onToggleCompare, compareDisabled }: SearchCollegeCardProps) {
+  const href = `/colleges/${card.slug}`;
+
   return (
-    <div className="card-editorial colleges-card smart-search-result-card">
+    <div className="card-editorial colleges-card smart-search-result-card colleges-card--clickable" style={{ position: 'relative' }}>
+
+      {/* Full-card overlay link — interactive controls sit above via z-index:2 */}
+      <Link
+        href={href}
+        className="colleges-card-overlay-link"
+        aria-label={`View details for ${card.name}`}
+        tabIndex={0}
+      />
+
       <div className="colleges-card-banner">
-        {card.bannerImage && <img src={card.bannerImage} alt="" loading="lazy" className="colleges-card-banner-img" />}
+        <img
+          src={collegeImageSrc(card.bannerImage)}
+          onError={onCollegeImageError}
+          alt=""
+          loading="lazy"
+          decoding="async"
+          className="colleges-card-banner-img"
+        />
         <div className="colleges-card-banner-overlay" />
         {card.logo && <img src={card.logo} alt={`${card.name} logo`} loading="lazy" className="colleges-card-logo" />}
 
@@ -80,8 +99,9 @@ export function SearchCollegeCard({ card, isComparing, onToggleCompare, compareD
           </div>
         )}
 
-        <div className="colleges-card-actions smart-search-card-actions">
-          <Link href={`/colleges/${card.slug}`} className="btn-editorial-primary colleges-card-cta">View Details</Link>
+        {/* Actions — raised above overlay link */}
+        <div className="colleges-card-actions smart-search-card-actions" style={{ position: 'relative', zIndex: 2 }}>
+          <Link href={href} className="btn-editorial-primary colleges-card-cta">View Details</Link>
           <Link href={`/financial-planner?collegeId=${card.id}`} className="btn-editorial-secondary">Financial Analysis</Link>
           <label className="colleges-card-compare">
             <input
