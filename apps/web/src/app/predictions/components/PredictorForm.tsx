@@ -2,19 +2,22 @@
 
 import { useState } from 'react';
 import { MultiSelectChips } from './MultiSelectChips';
+import { LocationPreferences } from './LocationPreferences';
 import {
   EXAM_OPTIONS, ExamCode, KCET_DISCIPLINES, KCET_ENGINEERING_COURSES, KCET_CATEGORIES,
   KCET_HORIZONTAL_RESERVATIONS, COMEDK_COURSES, COMEDK_SEAT_TYPES, NEET_COURSES, NEET_CATEGORIES,
 } from '../constants';
-import type { PredictCollegesRequest } from '../types';
+import type { PredictCollegesRequest, PredictorFilters } from '../types';
 import styles from '../prediction.module.css';
 
 interface Props {
   onSubmit: (request: PredictCollegesRequest) => void;
   onExamChange?: (examCode: ExamCode) => void;
+  locationFilters?: PredictorFilters;
+  onLocationFiltersChange?: (filters: PredictorFilters) => void;
 }
 
-export function PredictorForm({ onSubmit, onExamChange }: Props) {
+export function PredictorForm({ onSubmit, onExamChange, locationFilters = {}, onLocationFiltersChange = () => undefined }: Props) {
   const [examCode, setExamCode] = useState<ExamCode>('KCET');
   const [rank, setRank] = useState<number | ''>('');
   const [category, setCategory] = useState('');
@@ -171,13 +174,16 @@ export function PredictorForm({ onSubmit, onExamChange }: Props) {
           </div> : <p className={styles.cutoffNote}>NEET predictions use the available historical course and category evidence.</p>}
         </div>
 
-        {examCode === 'KCET' && <details className={styles.fieldFull} open={horizontalReservations.length > 0}>
+        <details className={styles.fieldFull} open={horizontalReservations.length > 0}>
           <summary style={{ cursor: 'pointer', fontSize: '13px', fontWeight: 600, borderTop: '1px solid var(--border-color)', paddingTop: '8px' }}>More Options</summary>
-          <div style={{ marginTop: '10px' }}>
-            <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px', fontWeight: 600 }}>Horizontal reservation <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
-            <MultiSelectChips options={KCET_HORIZONTAL_RESERVATIONS} selected={horizontalReservations} onChange={setHorizontalReservations} maxHeight="100px" />
+          <div style={{ marginTop: '10px', display: 'grid', gap: '14px' }}>
+            {examCode === 'KCET' && <div>
+              <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px', fontWeight: 600 }}>Horizontal reservation <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
+              <MultiSelectChips options={KCET_HORIZONTAL_RESERVATIONS} selected={horizontalReservations} onChange={setHorizontalReservations} maxHeight="100px" />
+            </div>}
+            <LocationPreferences filters={locationFilters} onChange={onLocationFiltersChange} />
           </div>
-        </details>}
+        </details>
 
         {examChangeNotice && <div role="status" className={styles.fieldFull} style={{ color: 'var(--text-muted)', fontSize: '12px' }}>{examChangeNotice}</div>}
         {formError && <div role="alert" className={styles.fieldFull} style={{ color: '#B3261E', fontSize: '13px' }}>{formError}</div>}

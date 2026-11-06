@@ -1,10 +1,18 @@
 import React from 'react';
 import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { PredictorForm } from './PredictorForm';
+import { apiClient } from '../../../lib/api-client';
+
+vi.mock('../../../lib/api-client', () => ({ apiClient: { get: vi.fn() } }));
 
 describe('Prediction student form', () => {
+  beforeEach(() => {
+    vi.mocked(apiClient.get).mockReset();
+    vi.mocked(apiClient.get).mockResolvedValue([] as never);
+  });
+
   it('uses a compact searchable branch picker and keeps optional reservations collapsed', async () => {
     const user = userEvent.setup();
     render(<PredictorForm onSubmit={vi.fn()} />);
@@ -26,6 +34,18 @@ describe('Prediction student form', () => {
 
     await user.click(screen.getByText('More Options'));
     expect(screen.getByRole('button', { name: /Rural Quota/i })).toBeVisible();
+    expect(screen.getByText('Location')).toBeVisible();
+    expect(screen.getByRole('combobox', { name: 'District' })).toBeVisible();
+  });
+
+  it('offers Location under More Options for every exam, collapsed by default', async () => {
+    const user = userEvent.setup();
+    render(<PredictorForm onSubmit={vi.fn()} />);
+    await user.selectOptions(screen.getByLabelText('Examination'), 'NEET');
+    expect(screen.queryByRole('combobox', { name: 'District' })).not.toBeVisible();
+    await user.click(screen.getByText('More Options'));
+    expect(screen.queryByText('Rural Quota')).not.toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: 'District' })).toBeVisible();
   });
 
   it('clears the exam-specific rank with an explanation and updates dependent fields', async () => {

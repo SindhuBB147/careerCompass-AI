@@ -114,12 +114,9 @@ export function LocationPreferences({ filters, onChange }: Props) {
   };
 
   return (
-    <section className={`card-editorial ${styles.locationPanel}`} aria-labelledby="prediction-location-title" style={{ padding: '14px 16px', display: 'grid', gap: '10px' }}>
-      <div>
-        <h3 id="prediction-location-title" className="font-serif" style={{ fontSize: '17px', margin: 0 }}>Location</h3>
-      </div>
+    <div className={styles.locationPanel}>
+      <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px', fontWeight: 600 }}>Location <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
       <div style={{ minWidth: 0, position: 'relative' }}>
-        <label htmlFor="prediction-district" style={{ display: 'block', fontSize: '12px', fontWeight: 600, marginBottom: '4px' }}>District</label>
         <input
           id="prediction-district"
           type="search"
@@ -151,6 +148,6 @@ export function LocationPreferences({ filters, onChange }: Props) {
           >{district.label}</button>) : <div role="status">No matching district.</div>}
         </div>}
       </div>
-    </section>
+    </div>
   );
 }

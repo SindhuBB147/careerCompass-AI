@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from 'react';
 import { apiClient, ApiError } from '../../lib/api-client';
 import { useDebouncedValue } from '../../hooks/useDebouncedValue';
 import { PredictorForm } from './components/PredictorForm';
-import { LocationPreferences } from './components/LocationPreferences';
 import { ResultCard } from './components/ResultCard';
 import { FiltersPanel, type PredictionSortOption } from './components/FiltersPanel';
 import { InsightsPanel } from './components/InsightsPanel';
@@ -44,17 +43,10 @@ export default function PredictionsPage() {
   const requestSequenceRef = useRef(0);
   const debouncedFilters = useDebouncedValue(filters, 450);
   const filtersPending = JSON.stringify(filters) !== JSON.stringify(debouncedFilters);
-  const hasTooShortTextFilter = Boolean(filters.search?.trim() && filters.search.trim().length < 2);
   const examChangePending = Boolean(baseRequest && selectedExam !== baseRequest.examCode);
 
   useEffect(() => {
     if (!baseRequest) return;
-    if (hasTooShortTextFilter) {
-      setLoading(false);
-      setError(null);
-      setResponse(null);
-      return;
-    }
     if (filtersPending) {
       setLoading(true);
       setError(null);
@@ -85,7 +77,7 @@ export default function PredictionsPage() {
       });
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [baseRequest, debouncedFilters, filtersPending, hasTooShortTextFilter, sortBy, page, retryToken]);
+  }, [baseRequest, debouncedFilters, filtersPending, sortBy, page, retryToken]);
 
   const handleExamChange = (exam: ExamCode) => {
     setPage(1);
@@ -149,8 +141,7 @@ export default function PredictionsPage() {
 
       <div className={styles.mainGrid}>
         <section className={styles.studentColumn} aria-label="Student and location preferences">
-          <PredictorForm onSubmit={handlePredict} onExamChange={handleExamChange} />
-          <LocationPreferences filters={filters} onChange={updateFilters} />
+          <PredictorForm onSubmit={handlePredict} onExamChange={handleExamChange} locationFilters={filters} onLocationFiltersChange={updateFilters} />
           <div className={styles.formActions}>
             <button type="submit" form="prediction-student-form" className="btn-editorial-primary" disabled={loading} style={{ width: '100%' }}>
               {loading ? 'Finding colleges…' : 'Find Colleges →'}
@@ -161,7 +152,6 @@ export default function PredictionsPage() {
         <section className={styles.resultsColumn} aria-label="College search and results">
           <FiltersPanel
             examCode={selectedExam}
-            preferredCourseSelections={baseRequest?.courseSelections ?? []}
             filters={filters}
             onChange={updateFilters}
             sortBy={sortBy}
@@ -172,8 +162,6 @@ export default function PredictionsPage() {
             Enter your student details and select <strong>Find Colleges</strong> to view supported results.
           </div>}
 
-          {hasTooShortTextFilter && baseRequest && <div role="status" className="card-editorial" style={{ padding: '14px', color: 'var(--text-muted)', fontSize: '13px' }}>Enter at least 2 characters to search.</div>}
-
           {examChangePending && !loading && <div role="status" className="card-editorial" style={{ padding: '14px', color: 'var(--text-muted)', fontSize: '13px' }}>Update the exam details and choose Find Colleges to view {selectedExam} results.</div>}
 
           {loading && <div className="card-editorial" role="status" aria-live="polite" style={{ padding: '24px 16px', textAlign: 'center', color: 'var(--text-muted)' }}>
@@ -182,7 +170,7 @@ export default function PredictionsPage() {
 
           {error && <div className="card-editorial" role="alert" style={{ padding: '16px', color: '#B3261E' }}>{error}</div>}
 
-          {response && !loading && !hasTooShortTextFilter && !examChangePending && <>
+          {response && !loading && !examChangePending && <>
             <div className={styles.resultsSummary} aria-live="polite">
               <div>
                 <strong>{response.totalResults} college{response.totalResults === 1 ? '' : 's'}</strong>
