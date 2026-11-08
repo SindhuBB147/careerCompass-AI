@@ -117,7 +117,8 @@ export class MemoryAggregatorService {
       case 'searchHistory':
         return this.searchHistoryService.clearAll(userId);
       case 'conversationHistory':
-        return this.counsellorService.deleteAllSessions(userId);
+        await this.counsellorService.deleteAllSessions(userId);
+        return;
       case 'aiMemorySlots':
         return this.conversationMemoryService.clearSlots(userId);
       case 'recentlyViewedColleges':

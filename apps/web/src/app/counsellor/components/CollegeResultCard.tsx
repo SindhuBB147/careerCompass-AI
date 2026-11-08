@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { collegesApi, type College } from '../../../lib/colleges-api';
 import { collegeImageSrc, onCollegeImageError } from '../../../lib/college-image';
+import { collegeHref } from '../../../lib/college-href';
 
 function formatLakh(amount: number): string {
   return `₹${(amount / 100000).toFixed(2)} L`;
@@ -73,7 +74,7 @@ export function CollegeResultCard({ collegeId }: { collegeId: string }) {
             <strong className="colleges-card-stat-value colleges-card-stat-accent">{formatLakh(college.feeBreakdown?.totalAnnualFee ?? 0)}</strong>
           </div>
         </div>
-        <Link href={`/colleges/${college.slug}`} className="btn-editorial-primary" style={{ marginTop: '14px', width: '100%', padding: '10px', fontSize: '13px' }}>
+        <Link href={collegeHref(college)} className="btn-editorial-primary" style={{ marginTop: '14px', width: '100%', padding: '10px', fontSize: '13px' }}>
           View Details
         </Link>
       </div>

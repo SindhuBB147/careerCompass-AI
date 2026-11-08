@@ -9,6 +9,18 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** Lowercase, drop dots/apostrophes ("R.V." -> "rv"), '&' -> "and", collapse everything else to single spaces. */
+export function normalizeForMention(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/['’.]/g, '')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+const COMMON_SHORT_WORDS = new Set(['the', 'and', 'for', 'can', 'get', 'how', 'what', 'who', 'are', 'cse', 'ise', 'ece', 'eee', 'kea', 'cet', 'all', 'any', 'one', 'two']);
+
 export interface CollegeSearchFilters {
   includeArchived?: boolean;
   q?: string;
@@ -169,6 +181,53 @@ export class CollegeRepository {
       if (byAltCode) return byAltCode;
     }
     return this.model.findOne({ slug: id.toLowerCase() }).exec();
+  }
+
+  private mentionIndex: { builtAt: number; entries: { id: string; phrase: string }[] } | null = null;
+
+  /**
+   * Colleges whose name or short alias appears inside free text such as an
+   * AI Counsellor question ("closing rank for CSE at RV College of
+   * Engineering?", "is RVCE better than BMSCE?"). search() can't do this —
+   * it matches the *whole* query string against names. Punctuation and
+   * spacing are normalised on both sides ("R.V." ≡ "RV"), the longest
+   * (most specific) phrase wins, and address-like aliases are ignored.
+   */
+  async findMentionedInText(text: string, limit = 3) {
+    const normalized = ` ${normalizeForMention(text)} `;
+    if (normalized.trim().length < 3) return [];
+    const index = await this.getMentionIndex();
+    const best = new Map<string, number>();
+    for (const { id, phrase } of index) {
+      if (normalized.includes(` ${phrase} `) && phrase.length > (best.get(id) ?? 0)) best.set(id, phrase.length);
+    }
+    const ids = [...best.entries()].sort((a, b) => b[1] - a[1]).slice(0, limit).map(([id]) => id);
+    if (!ids.length) return [];
+    const docs = await this.model.find({ _id: { $in: ids } }).exec();
+    const byId = new Map(docs.map(d => [String(d._id), d]));
+    return ids.map(id => byId.get(id)).filter((d): d is NonNullable<typeof d> => !!d);
+  }
+
+  private async getMentionIndex() {
+    if (this.mentionIndex && Date.now() - this.mentionIndex.builtAt < 5 * 60_000) return this.mentionIndex.entries;
+    const rows = await this.model
+      .find({ status: { $ne: 'archived' } }, { name: 1, aliasNames: 1 })
+      .lean<{ _id: Types.ObjectId; name: string; aliasNames?: string[] }[]>()
+      .exec();
+    const entries: { id: string; phrase: string }[] = [];
+    for (const row of rows) {
+      const id = String(row._id);
+      const phrases = [row.name, ...(row.aliasNames ?? []).filter(a => a && a.length <= 60 && !a.includes(','))];
+      for (const p of phrases) {
+        const phrase = normalizeForMention(p);
+        // Very short aliases ("IT", "MC") would match ordinary words.
+        if (phrase.length >= 4 || (phrase.length >= 3 && /\d|[a-z]{3}/.test(phrase) && !COMMON_SHORT_WORDS.has(phrase))) {
+          entries.push({ id, phrase });
+        }
+      }
+    }
+    this.mentionIndex = { builtAt: Date.now(), entries };
+    return entries;
   }
 
   findBySlug(slug: string) {

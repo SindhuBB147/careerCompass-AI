@@ -38,6 +38,7 @@ describe('CounsellorService', () => {
   let contextAggregator: any;
   let conversationMemory: any;
   let aiServiceClient: any;
+  let attachments: any;
   let service: CounsellorService;
 
   beforeEach(() => {
@@ -53,9 +54,15 @@ describe('CounsellorService', () => {
     contextAggregator = { gather: jest.fn() };
     conversationMemory = { extractAndMerge: jest.fn().mockResolvedValue({}) };
     aiServiceClient = { query: jest.fn(), streamQuery: jest.fn() };
+    attachments = {
+      attachToMessage: jest.fn().mockResolvedValue([]),
+      contextSources: jest.fn().mockResolvedValue([]),
+      deleteForSession: jest.fn().mockResolvedValue(undefined),
+      deleteAllForUser: jest.fn().mockResolvedValue(undefined),
+    };
 
     service = new CounsellorService(
-      convModel, usageModel, feedbackModel, contextAggregator, conversationMemory, aiServiceClient,
+      convModel, usageModel, feedbackModel, contextAggregator, conversationMemory, aiServiceClient, attachments,
     );
   });
 
@@ -88,7 +95,7 @@ describe('CounsellorService', () => {
       const result = await service.sendMessage('user-1', 'sess-1', 'What is my chance at RVCE?');
 
       expect(conversationMemory.extractAndMerge).toHaveBeenCalledWith('user-1', 'sess-1', 'What is my chance at RVCE?');
-      expect(contextAggregator.gather).toHaveBeenCalledWith('user-1', 'What is my chance at RVCE?', {});
+      expect(contextAggregator.gather).toHaveBeenCalledWith('user-1', 'What is my chance at RVCE?', {}, []);
       expect(aiServiceClient.query).toHaveBeenCalledWith(
         expect.objectContaining({
           query: 'What is my chance at RVCE?',
@@ -229,6 +236,59 @@ describe('CounsellorService', () => {
     });
   });
 
+  describe('attachments', () => {
+    const ragResponse = {
+      answer: 'From your file [S1].', reasoning: '', intent: 'general', confidence_score: 0.6, confidence_level: 'medium',
+      low_confidence: false, sources_cited: [], suggested_questions: [], related_colleges: [], action_buttons: [],
+      provider: 'fallback', model: 'fallback-template', degraded: true,
+    };
+    const ref = { attachmentId: 'att_0123456789abcdef01234567', filename: 'marks.pdf', kind: 'pdf', sizeBytes: 1200 };
+    const source = { attachmentId: ref.attachmentId, filename: 'marks.pdf', kind: 'pdf', pageCount: 1, truncated: false, text: 'Physics 88', current: true };
+
+    it('links the files to the user message and passes their text to the context aggregator', async () => {
+      const conv = makeConversationDoc();
+      convModel.findOne.mockReturnValue(chainable(conv));
+      attachments.attachToMessage.mockResolvedValue([ref]);
+      attachments.contextSources.mockResolvedValue([source]);
+      contextAggregator.gather.mockResolvedValue({ studentContext: {}, structuredContext: [] });
+      aiServiceClient.query.mockResolvedValue(ragResponse);
+
+      await service.sendMessage('user-1', 'sess-1', 'summarise my marks card', [ref.attachmentId]);
+
+      expect(attachments.attachToMessage).toHaveBeenCalledWith('user-1', 'sess-1', [ref.attachmentId]);
+      expect(attachments.contextSources).toHaveBeenCalledWith('user-1', 'sess-1', [ref.attachmentId]);
+      expect(contextAggregator.gather).toHaveBeenCalledWith('user-1', 'summarise my marks card', {}, [source]);
+      expect(conv.messages[0]).toMatchObject({ role: 'user', content: 'summarise my marks card', attachments: [ref] });
+      const history = aiServiceClient.query.mock.calls[0][0].conversation_history;
+      expect(history[0].content).toBe('summarise my marks card\n[Attached: marks.pdf]');
+    });
+
+    it('does not persist the message or call ai-service when an attachment is not the caller’s', async () => {
+      const conv = makeConversationDoc();
+      convModel.findOne.mockReturnValue(chainable(conv));
+      attachments.attachToMessage.mockRejectedValue(new DomainException('ATTACHMENT_NOT_FOUND', 'gone', 404));
+
+      await expect(service.sendMessage('user-1', 'sess-1', 'read it', ['att_ffffffffffffffffffffffff'])).rejects.toThrow(DomainException);
+      expect(conv.messages).toHaveLength(0);
+      expect(conv.save).not.toHaveBeenCalled();
+      expect(aiServiceClient.query).not.toHaveBeenCalled();
+    });
+
+    it('streams with the attachment context too', async () => {
+      const conv = makeConversationDoc();
+      convModel.findOne.mockReturnValue(chainable(conv));
+      attachments.attachToMessage.mockResolvedValue([ref]);
+      attachments.contextSources.mockResolvedValue([source]);
+      contextAggregator.gather.mockResolvedValue({ studentContext: {}, structuredContext: [{ type: 'attachment', id: ref.attachmentId, title: 't', content: 'Physics 88' }] });
+      aiServiceClient.streamQuery.mockResolvedValue(null);
+
+      await service.sendMessageStream('user-1', 'sess-1', 'summarise my marks card', {} as any, [ref.attachmentId]);
+
+      expect(aiServiceClient.streamQuery.mock.calls[0][0].structured_context[0].content).toBe('Physics 88');
+      expect(conv.messages[0]).toMatchObject({ attachments: [ref] });
+    });
+  });
+
   describe('deleteSession', () => {
     it('throws NOT_FOUND when nothing was deleted', async () => {
       convModel.deleteOne.mockReturnValue(chainable({ deletedCount: 0 }));
@@ -239,6 +299,17 @@ describe('CounsellorService', () => {
       convModel.deleteOne.mockReturnValue(chainable({ deletedCount: 1 }));
       await expect(service.deleteSession('user-1', 'sess-1')).resolves.toBeUndefined();
     });
+
+    it('deletes the conversation’s attachments with it, but not when the session was not the caller’s', async () => {
+      convModel.deleteOne.mockReturnValue(chainable({ deletedCount: 1 }));
+      await service.deleteSession('user-1', 'sess-1');
+      expect(attachments.deleteForSession).toHaveBeenCalledWith('user-1', 'sess-1');
+
+      attachments.deleteForSession.mockClear();
+      convModel.deleteOne.mockReturnValue(chainable({ deletedCount: 0 }));
+      await expect(service.deleteSession('user-1', 'sess-other')).rejects.toThrow(DomainException);
+      expect(attachments.deleteForSession).not.toHaveBeenCalled();
+    });
   });
 
   describe('deleteAllSessions', () => {
@@ -246,6 +317,7 @@ describe('CounsellorService', () => {
       convModel.deleteMany.mockReturnValue(chainable({ deletedCount: 3 }));
       await service.deleteAllSessions('user-1');
       expect(convModel.deleteMany).toHaveBeenCalledWith({ userId: 'user-1' });
+      expect(attachments.deleteAllForUser).toHaveBeenCalledWith('user-1');
     });
   });
 });

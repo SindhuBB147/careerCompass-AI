@@ -119,6 +119,23 @@ export class CutoffService implements OnModuleInit {
     return this.cutoffModel.countDocuments({ examCode: examCode.toUpperCase(), status: 'verified' }).exec();
   }
 
+  /**
+   * Which verified cutoff lists exist for an exam: one row per year+round
+   * with its record and college counts, newest first. Year/round pairs
+   * with fewer than `minRecords` rows (stray single entries from manual
+   * edits) are left out so they're never mistaken for a full cutoff list.
+   */
+  async getVerifiedCoverage(examCode: string, minRecords = 25): Promise<Array<{ year: number; round: number; records: number; colleges: number }>> {
+    const rows = await this.cutoffModel.aggregate<{ _id: { year: number; round: number }; records: number; colleges: string[] }>([
+      { $match: { examCode: examCode.toUpperCase(), status: 'verified' } },
+      { $group: { _id: { year: '$year', round: '$round' }, records: { $sum: 1 }, colleges: { $addToSet: '$collegeId' } } },
+    ]).exec();
+    return rows
+      .filter(r => r.records >= minRecords)
+      .map(r => ({ year: r._id.year, round: r._id.round, records: r.records, colleges: r.colleges.length }))
+      .sort((a, b) => b.year - a.year || b.round - a.round);
+  }
+
   async findVerifiedCutoffs(examCode: string, filters: { category?: string; year?: number; round?: number } = {}): Promise<CutoffDocument[]> {
     const query: Record<string, any> = { examCode: examCode.toUpperCase(), status: 'verified' };
     if (filters.category) query.category = filters.category.trim().toUpperCase();
@@ -177,6 +194,27 @@ export class CutoffService implements OnModuleInit {
       limit,
       totalPages: Math.ceil(total / limit) || 1,
     };
+  }
+
+  /**
+   * Verified (non-archived) cutoff rows for one college, for grounding the
+   * AI Counsellor: the given exam/category, optionally narrowed to courses
+   * whose name matches `coursePattern`, latest year first.
+   */
+  async findCollegeCutoffsForContext(
+    collegeId: string,
+    opts: { examCode?: string; category?: string; coursePattern?: RegExp; limit?: number },
+  ) {
+    const filter: Record<string, any> = { collegeId, status: { $ne: 'archived' } };
+    if (opts.examCode) filter.examCode = opts.examCode.toUpperCase();
+    if (opts.category) filter.category = opts.category;
+    if (opts.coursePattern) filter.courseName = opts.coursePattern;
+    return this.cutoffModel
+      .find(filter)
+      .sort({ year: -1, courseName: 1, round: 1 })
+      .limit(Math.min(opts.limit ?? 60, 200))
+      .lean()
+      .exec();
   }
 
   async getFacets(collegeId: string, examCode?: string) {

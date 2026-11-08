@@ -1,6 +1,6 @@
 'use client';
 
-import { Sparkles, User } from 'lucide-react';
+import { AlertCircle, Compass, User } from 'lucide-react';
 import { renderMarkdown } from '../../../lib/markdown';
 import type { ChatMessage } from '../../../hooks/useAiCounsellorChat';
 import { CitationCard } from './CitationCard';
@@ -11,8 +11,17 @@ import { TypingIndicator } from './TypingIndicator';
 import { CollegeResultCard } from './CollegeResultCard';
 import { ScholarshipResultCard } from './ScholarshipResultCard';
 import { StructuredCitationCard } from './StructuredCitationCard';
+import { AttachmentChip } from './AttachmentChip';
+import { ResultBlocks, type BlockActions } from '../blocks/ResultBlocks';
 
 const STRUCTURED_CARD_TYPES = ['prediction', 'financial', 'roadmap', 'cutoff', 'document', 'exam'];
+
+export const PROVIDER_LABELS: Record<string, string> = {
+  openai: 'OpenAI', azure_openai: 'Azure OpenAI', gemini: 'Gemini', ollama: 'Ollama',
+  fallback: 'Guidance mode', 'careercompass-data': 'Verified data only',
+};
+
+const NOOP_ACTIONS: BlockActions = { ask: () => undefined, saveProfile: async () => undefined, openProfile: () => undefined };
 
 interface Props {
   message: ChatMessage;
@@ -21,144 +30,133 @@ interface Props {
   onPickSuggestion: (q: string) => void;
   onFeedback: (index: number, rating: 'up' | 'down', comment?: string) => void;
   onRegenerate: (index: number) => void;
+  /** Latest answer in the conversation: shows follow-ups, regenerate and interactive cards. */
+  isLatest?: boolean;
+  /** Disables follow-up actions while another answer is generating. */
+  busy?: boolean;
+  blockActions?: BlockActions;
 }
 
-export function MessageBubble({ message, index, sessionId, onPickSuggestion, onFeedback, onRegenerate }: Props) {
+function formatTime(iso?: string): string {
+  if (!iso) return '';
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? '' : date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+
+export function MessageBubble({
+  message, index, sessionId, onPickSuggestion, onFeedback, onRegenerate, isLatest = false, busy = false, blockActions = NOOP_ACTIONS,
+}: Props) {
   const isUser = message.role === 'user';
+  const role = isUser ? 'user' : 'assistant';
+  const time = message.streaming ? '' : formatTime(message.timestamp);
+  const blocks = message.blocks ?? [];
 
-  const collegeCitations = isUser ? [] : message.sourcesCited.filter(c => c.sourceType === 'college').slice(0, 2);
-  const scholarshipCitations = isUser ? [] : message.sourcesCited.filter(c => c.sourceType === 'scholarship').slice(0, 2);
-  const structuredCitations = isUser ? [] : message.sourcesCited.filter(c => STRUCTURED_CARD_TYPES.includes(c.sourceType)).slice(0, 2);
+  // Legacy citation cards, only for answers without structured blocks
+  // (older conversations, or questions the data tools didn't handle).
+  const showLegacyCards = !isUser && !message.streaming && blocks.length === 0;
+  const collegeCitations = showLegacyCards ? message.sourcesCited.filter(c => c.sourceType === 'college').slice(0, 1) : [];
+  const scholarshipCitations = showLegacyCards ? message.sourcesCited.filter(c => c.sourceType === 'scholarship').slice(0, 2) : [];
+  const structuredCitations = showLegacyCards ? message.sourcesCited.filter(c => STRUCTURED_CARD_TYPES.includes(c.sourceType)).slice(0, 2) : [];
 
-  return (
-    <div
-      style={{
-        display: 'flex',
-        gap: '12px',
-        justifyContent: isUser ? 'flex-end' : 'flex-start',
-        alignItems: 'flex-start',
-        width: '100%',
-      }}
-    >
-      {!isUser && (
-        <div
-          className="chat-avatar-mark"
-          style={{
-            width: '34px',
-            height: '34px',
-            borderRadius: '10px',
-            flexShrink: 0,
-            backgroundColor: 'var(--accent-blue)',
-            color: '#FFFFFF',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            marginTop: '2px',
-          }}
-          aria-hidden="true"
+  const providerLabel = !isUser && message.provider ? (PROVIDER_LABELS[message.provider] ?? message.provider) : '';
+  const assistantMeta = !isUser && (time || providerLabel || message.confidenceLevel) ? (
+    <>
+      {message.confidenceLevel && !message.degraded && (
+        <span
+          className="chat-confidence-badge"
+          data-level={message.confidenceLevel}
+          title={message.intent ? `Intent: ${message.intent.replace(/_/g, ' ')}` : undefined}
         >
-          <Sparkles size={16} style={{ flexShrink: 0 }} />
-        </div>
+          {message.confidenceLevel} confidence
+        </span>
       )}
+      {(time || providerLabel) && (
+        <span>
+          {time && <time dateTime={message.timestamp}>{time}</time>}
+          {time && providerLabel && ' · '}
+          {providerLabel && (
+            <span title={message.degraded ? 'Written from verified CareerCompass data without an AI model' : undefined}>{providerLabel}</span>
+          )}
+        </span>
+      )}
+    </>
+  ) : null;
 
-      <div
-        className={isUser ? 'chat-message-user' : 'card-editorial chat-message-assistant'}
-        data-role={isUser ? 'user' : 'assistant'}
-        style={{
-          maxWidth: isUser ? '75%' : '85%',
-          padding: isUser ? '14px 18px' : '20px 24px',
-          borderRadius: isUser ? '18px 18px 4px 18px' : '18px',
-          backgroundColor: isUser ? '#2563EB' : '#252A32',
-          color: '#FFFFFF',
-          border: isUser ? '1px solid #2563EB' : '1px solid #414956',
-          boxShadow: isUser ? '0 2px 8px rgba(0,0,0,0.06)' : '0 2px 12px rgba(0,0,0,0.03)',
-        }}
-      >
-        {!isUser && message.confidenceLevel && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '12px' }}>
-            <span className="chat-confidence-badge" data-level={message.confidenceLevel}>
-              {message.confidenceLevel} confidence
-            </span>
-            {message.intent && (
-              <span style={{ fontSize: '11px', color: 'var(--text-muted)', textTransform: 'capitalize' }}>
-                · {message.intent.replace('_', ' ')}
-              </span>
-            )}
-          </div>
-        )}
+  if (isUser) {
+    return (
+      <div className="cc-msg" data-role="user" data-failed={message.failed || undefined}>
+        <div className="cc-bubble" data-role="user">
+          {message.attachments && message.attachments.length > 0 && (
+            <ul className="cc-msg-attachments" aria-label="Files sent with this message">
+              {message.attachments.map(a => (
+                <li key={a.attachmentId}>
+                  <AttachmentChip filename={a.filename} sizeBytes={a.sizeBytes} state="sent" />
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="chat-markdown">{renderMarkdown(message.content)}</div>
+          {time && <time className="cc-bubble-time" dateTime={message.timestamp}>{time}</time>}
+          {message.failed && (
+            <span className="cc-msg-failed"><AlertCircle size={13} aria-hidden="true" /> Not answered</span>
+          )}
+        </div>
+        <div className="cc-avatar" aria-hidden="true">
+          <User size={18} strokeWidth={1.75} />
+        </div>
+      </div>
+    );
+  }
 
-        {message.streaming && !message.content ? (
-          <TypingIndicator />
+  const waiting = message.streaming && !message.content;
+  return (
+    <div className="cc-msg" data-role="assistant">
+      <div className="cc-avatar cc-avatar-ai" aria-hidden="true">
+        <Compass size={18} strokeWidth={1.8} />
+      </div>
+
+      <div className="cc-bubble" data-role="assistant">
+        <div className="cc-msg-head">
+          <span className="cc-msg-name">CareerCompass Counsellor</span>
+        </div>
+
+        {waiting ? (
+          <TypingIndicator statusIndex={blocks.length ? 2 : 0} />
         ) : (
-          <div
-            className="chat-markdown"
-            style={{
-              fontSize: '15px',
-              lineHeight: 1.6,
-              color: '#FFFFFF',
-            }}
-          >
-            {renderMarkdown(message.content)}
-          </div>
+          <div className="chat-markdown">{renderMarkdown(message.content, { extended: true })}</div>
         )}
 
         {message.streaming && message.content && (
-          <div style={{ marginTop: '10px' }}>
+          <div className="cc-bubble-streaming">
             <TypingIndicator statusIndex={3} />
           </div>
         )}
 
-        {!isUser && !message.streaming && collegeCitations.map(c => <CollegeResultCard key={c.sourceId} collegeId={c.sourceId} />)}
-        {!isUser && !message.streaming && scholarshipCitations.map(c => <ScholarshipResultCard key={c.sourceId} scholarshipId={c.sourceId} />)}
-        {!isUser && !message.streaming && structuredCitations.map(c => <StructuredCitationCard key={c.sourceId} citation={c} />)}
+        <ResultBlocks blocks={blocks} actions={blockActions} interactive={isLatest && !message.streaming} />
 
-        {!isUser && !message.streaming && <CitationCard citations={message.sourcesCited} />}
+        {collegeCitations.map(c => <CollegeResultCard key={c.sourceId} collegeId={c.sourceId} />)}
+        {scholarshipCitations.map(c => <ScholarshipResultCard key={c.sourceId} scholarshipId={c.sourceId} />)}
+        {structuredCitations.map(c => <StructuredCitationCard key={c.sourceId} citation={c} />)}
 
-        {!isUser && !message.streaming && (
+        {!message.streaming && <CitationCard citations={message.sourcesCited} />}
+
+        {!message.streaming && isLatest && !busy && (
           <SuggestedQuestions questions={message.suggestedQuestions} onPick={onPickSuggestion} />
         )}
-        {!isUser && !message.streaming && <QuickActions actions={message.actionButtons} />}
+        {!message.streaming && isLatest && blocks.length === 0 && <QuickActions actions={message.actionButtons} />}
 
-        {message.timestamp && !message.streaming && (
-          <time
-            dateTime={message.timestamp}
-            style={{ display: 'block', marginTop: '10px', fontSize: '11px', color: isUser ? '#FFFFFF' : '#D1D5DB', textAlign: isUser ? 'right' : 'left' }}
-          >
-            {new Date(message.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
-          </time>
-        )}
-
-        {!isUser && !message.streaming && (
+        {!message.streaming && (
           <MessageActions
             message={message}
             index={index}
             sessionId={sessionId}
             onFeedback={onFeedback}
             onRegenerate={onRegenerate}
+            canRegenerate={isLatest && !busy}
+            meta={assistantMeta}
           />
         )}
       </div>
-
-      {isUser && (
-        <div
-          style={{
-            width: '34px',
-            height: '34px',
-            borderRadius: '10px',
-            flexShrink: 0,
-            backgroundColor: 'var(--bg-surface)',
-            border: '1px solid var(--border-color)',
-            color: 'var(--text-primary)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            marginTop: '2px',
-          }}
-          aria-hidden="true"
-        >
-          <User size={16} style={{ flexShrink: 0 }} />
-        </div>
-      )}
     </div>
   );
 }

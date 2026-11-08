@@ -115,6 +115,24 @@ async def lifespan(app: FastAPI):
 app = FastAPI(title="CareerCompass AI Microservice", version="2.0.0", lifespan=lifespan)
 
 
+# The knowledge-base admin endpoints need Postgres; the chat pipeline
+# degrades without it. When the database is unreachable or misconfigured,
+# answer with a clear 503 instead of an opaque 500 traceback so Nest (and the
+# admin Knowledge page) can show what is actually wrong.
+@app.exception_handler(OSError)
+@app.exception_handler(asyncpg.PostgresConnectionError)
+@app.exception_handler(asyncpg.InvalidAuthorizationSpecificationError)
+@app.exception_handler(asyncpg.InvalidCatalogNameError)
+async def _database_unavailable_handler(_request, exc):
+    from fastapi.responses import JSONResponse
+
+    logger.warning("Knowledge database unavailable (%s)", type(exc).__name__)
+    return JSONResponse(
+        status_code=503,
+        content={"detail": "Knowledge base database is unavailable. Check DATABASE_URL and that Postgres (with pgvector) is running."},
+    )
+
+
 def verify_internal_token(x_internal_token: Optional[str] = Header(default=None)) -> None:
     if settings.internal_token and x_internal_token != settings.internal_token:
         raise HTTPException(status_code=401, detail="Invalid or missing internal service token")
@@ -181,15 +199,41 @@ async def _prepare_rag(req: RagQueryRequest):
             logger.warning("Counselor retrieval failed; using supplied verified context only (%s)", type(exc).__name__)
 
     prompt_header = await _active_prompt_header(pool) if pool is not None else None
-    system_prompt = build_system_prompt(req.student_context, retrieval.items, system_prompt_header=prompt_header)
+    # The tools' ready-made summary repeats their detailed "tool_result"
+    # records; the model gets the records and writes its own answer.
+    prompt_items = [item for item in retrieval.items if item.source_type != "tool_summary"]
+    system_prompt = build_system_prompt(req.student_context, prompt_items, system_prompt_header=prompt_header)
     history = build_history(
         [t.model_dump() for t in req.conversation_history], max_turns=settings.max_history_turns
     )
     return pool, intent_result, active_llm_provider, retrieval, system_prompt, history
 
 
+def _fallback_provider(retrieval: RetrievalResult) -> FallbackTemplateProvider:
+    """Rule-based provider that can still surface the verified cutoff rows
+    Nest supplied (structured context of type "cutoff") and quote the
+    student's attached files (type "attachment")."""
+    records = [(item.tag, item.title, item.content) for item in retrieval.items if item.source_type == "cutoff"]
+    missing = [(item.tag, item.title) for item in retrieval.items if item.source_type == "cutoff_missing"]
+    # The student's own files for this conversation, which Nest extracted and
+    # scoped to this user and session. They are quoted, never paraphrased,
+    # and never stored in the knowledge base.
+    attachments = [(item.tag, item.title, item.content) for item in retrieval.items if item.source_type == "attachment"]
+    # A complete answer Nest's counsellor tools wrote from CareerCompass
+    # records (college predictions, comparisons, scholarships, costs,
+    # roadmaps). Guidance mode returns it as-is, citing the records it used.
+    tool_answer = next((item.content for item in retrieval.items if item.source_type == "tool_summary"), None)
+    tool_sources = [item.tag for item in retrieval.items if item.source_type == "tool_result"]
+    return FallbackTemplateProvider(
+        verified_records=records, missing_records=missing, attachments=attachments,
+        tool_answer=tool_answer, tool_sources=tool_sources,
+    )
+
+
 async def _run_rag_pipeline(req: RagQueryRequest):
     pool, intent_result, active_llm_provider, retrieval, system_prompt, history = await _prepare_rag(req)
+    if active_llm_provider.name == "fallback":
+        active_llm_provider = _fallback_provider(retrieval)
 
     try:
         llm_result = await active_llm_provider.generate(system_prompt, history, req.query)
@@ -197,11 +241,11 @@ async def _run_rag_pipeline(req: RagQueryRequest):
             raise ValueError("Provider returned an empty or non-user-facing answer")
     except Exception as exc:  # noqa: BLE001 — keep chat usable if a configured model is offline
         logger.warning("Configured counselor provider failed; using rule-based fallback (%s)", type(exc).__name__)
-        active_llm_provider = FallbackTemplateProvider()
+        active_llm_provider = _fallback_provider(retrieval)
         llm_result = await active_llm_provider.generate(system_prompt, history, req.query)
 
     validation = validate_response(llm_result.text, retrieval.items, llm_result.degraded)
-    citations = build_citations(llm_result.text, retrieval.items)
+    citations = build_citations(llm_result.text, retrieval.items, degraded=llm_result.degraded)
     suggestions = build_suggestions(intent_result.primary, req.structured_context)
 
     # Retrieval and classifier diagnostics belong in server logs, not the student chat.
@@ -250,6 +294,8 @@ async def rag_query(req: RagQueryRequest):
 async def rag_query_stream(req: RagQueryRequest):
     async def event_stream():
         pool, intent_result, active_llm_provider, retrieval, system_prompt, history = await _prepare_rag(req)
+        if active_llm_provider.name == "fallback":
+            active_llm_provider = _fallback_provider(retrieval)
 
         full_text = ""
         usage_sink: dict = {}
@@ -261,14 +307,14 @@ async def rag_query_stream(req: RagQueryRequest):
                 raise ValueError("Provider returned an empty or non-user-facing answer")
         except Exception as exc:  # noqa: BLE001 — replace partial model output with a deterministic answer
             logger.warning("Configured counselor stream failed; replacing it with rule-based fallback (%s)", type(exc).__name__)
-            active_llm_provider = FallbackTemplateProvider()
+            active_llm_provider = _fallback_provider(retrieval)
             fallback_result = await active_llm_provider.generate(system_prompt, history, req.query)
             full_text = fallback_result.text
             usage_sink = {"tokens_in": 0, "tokens_out": 0}
             yield f"event: replace\ndata: {_sse_json({'text': full_text})}\n\n"
 
         validation = validate_response(full_text, retrieval.items, provider_degraded=(active_llm_provider.name == "fallback"))
-        citations = build_citations(full_text, retrieval.items)
+        citations = build_citations(full_text, retrieval.items, degraded=(active_llm_provider.name == "fallback"))
         suggestions = build_suggestions(intent_result.primary, req.structured_context)
 
         final_payload = {

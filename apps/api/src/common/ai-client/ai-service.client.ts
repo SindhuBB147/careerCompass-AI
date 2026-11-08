@@ -19,6 +19,20 @@ export interface ConversationTurn {
   content: string;
 }
 
+export interface StreamQueryOptions {
+  /** Complete SSE frames written right after the response headers, before any model output. */
+  preambleFrames?: string[];
+  /** Adjusts the normalized final message before it is sent to the browser. */
+  decorateDone?: (normalized: Record<string, unknown>) => Record<string, unknown>;
+}
+
+export interface AiServiceHealth {
+  status: string;
+  llm_provider: string;
+  embedding_provider: string;
+  postgres: string;
+}
+
 export interface RagQueryPayload {
   query: string;
   session_id?: string;
@@ -228,7 +242,7 @@ export class AiServiceClient {
    * Returns the raw (snake_case) done payload for the caller's own
    * persistence/logging use, unchanged from before.
    */
-  async streamQuery(payload: RagQueryPayload, res: ExpressResponse): Promise<Record<string, unknown> | null> {
+  async streamQuery(payload: RagQueryPayload, res: ExpressResponse, options: StreamQueryOptions = {}): Promise<Record<string, unknown> | null> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.timeoutMs);
     const abortWhenClientLeaves = () => {
@@ -257,6 +271,8 @@ export class AiServiceClient {
       res.setHeader('Content-Type', 'text/event-stream');
       res.setHeader('Cache-Control', 'no-cache');
       res.setHeader('Connection', 'keep-alive');
+      res.setHeader('X-Accel-Buffering', 'no');
+      for (const frame of options.preambleFrames ?? []) res.write(frame);
 
       let buffer = '';
       let donePayload: Record<string, unknown> | null = null;
@@ -277,10 +293,11 @@ export class AiServiceClient {
             if (dataLine) {
               try {
                 donePayload = JSON.parse(dataLine.slice('data:'.length).trim());
-                res.write(`event: done\ndata: ${JSON.stringify({
+                const normalized: Record<string, unknown> = {
                   ...normalizeRagResponse(donePayload as any),
                   timestamp: new Date().toISOString(),
-                })}\n\n`);
+                };
+                res.write(`event: done\ndata: ${JSON.stringify(options.decorateDone ? options.decorateDone(normalized) : normalized)}\n\n`);
               } catch {
                 res.write(`${frame}\n\n`);
               }
@@ -310,8 +327,8 @@ export class AiServiceClient {
       throw new DomainException(
         'AI_SERVICE_UNAVAILABLE',
         controller.signal.aborted
-          ? 'The Python counselor service took too long to respond. Please check its logs and try again.'
-          : 'The Python counselor service could not be reached or its response stream failed. Please check that service and try again.',
+          ? 'The AI Counsellor took too long to answer. Please try again.'
+          : 'The AI Counsellor service is unavailable right now. Questions about colleges, cutoffs, scholarships, costs and roadmaps still work from CareerCompass data — please retry this one shortly.',
         HttpStatus.SERVICE_UNAVAILABLE,
       );
     } finally {
@@ -472,6 +489,19 @@ export class AiServiceClient {
     if (!res.ok) {
       const text = await res.text().catch(() => '');
       throw new DomainException('PROMPT_TEMPLATE_DELETE_FAILED', `Could not delete template: ${text}`, HttpStatus.BAD_GATEWAY);
+    }
+  }
+
+  /** Liveness of the Python service and its env-configured provider. Short timeout: used by the status chip. */
+  async health(timeoutMs = 3000): Promise<AiServiceHealth> {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(`${this.baseUrl}/health`, { headers: this.headers(), signal: controller.signal });
+      if (!res.ok) throw new Error(`ai-service /health ${res.status}`);
+      return (await res.json()) as AiServiceHealth;
+    } finally {
+      clearTimeout(timer);
     }
   }
 

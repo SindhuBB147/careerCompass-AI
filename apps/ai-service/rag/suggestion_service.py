@@ -7,7 +7,7 @@ _QUESTION_TEMPLATES = {
     "admissions": [
         "Which colleges are safest for my rank?",
         "How does {college} compare on placements?",
-        "What's my admission probability at {college}?",
+        "What were the closing ranks at {college} for my category?",
     ],
     "scholarship": [
         "What documents do I need to apply?",

@@ -1,8 +1,16 @@
+import asyncio
 from typing import List
 
 import httpx
 
 from .base import LLMProvider, LlmMessage, LlmResult
+
+# Google retired gemini-1.5-* and closed gemini-2.5-flash to new keys; its
+# 404 for those names points at this model as the replacement.
+DEFAULT_GEMINI_MODEL = "gemini-3.8-flash"
+# Transient "high demand" / rate-limit statuses worth one quick retry before
+# the pipeline gives up and uses the rule-based fallback.
+_RETRYABLE_STATUSES = {429, 503}
 
 
 class GeminiProvider(LLMProvider):
@@ -10,9 +18,10 @@ class GeminiProvider(LLMProvider):
 
     name = "gemini"
 
-    def __init__(self, api_key: str, model: str = "gemini-1.5-flash"):
+    def __init__(self, api_key: str, model: str = DEFAULT_GEMINI_MODEL, timeout_seconds: float = 60.0):
         self.api_key = api_key
         self.model = model
+        self.timeout_seconds = timeout_seconds
         self.base_url = "https://generativelanguage.googleapis.com/v1beta"
 
     async def generate(self, system_prompt: str, history: List[LlmMessage], user_query: str) -> LlmResult:
@@ -28,12 +37,19 @@ class GeminiProvider(LLMProvider):
             "generationConfig": {"temperature": 0.2},
         }
 
-        async with httpx.AsyncClient(timeout=httpx.Timeout(30.0, connect=5.0)) as client:
-            resp = await client.post(
-                f"{self.base_url}/models/{self.model}:generateContent",
-                params={"key": self.api_key},
-                json=payload,
-            )
+        # Key goes in a header, not ?key= — a query-string key would be
+        # embedded in every HTTPStatusError message (and any log of it).
+        async with httpx.AsyncClient(timeout=httpx.Timeout(self.timeout_seconds, connect=5.0)) as client:
+            for attempt in range(2):
+                resp = await client.post(
+                    f"{self.base_url}/models/{self.model}:generateContent",
+                    headers={"x-goog-api-key": self.api_key},
+                    json=payload,
+                )
+                if resp.status_code in _RETRYABLE_STATUSES and attempt == 0:
+                    await asyncio.sleep(1.5)
+                    continue
+                break
             resp.raise_for_status()
             data = resp.json()
 

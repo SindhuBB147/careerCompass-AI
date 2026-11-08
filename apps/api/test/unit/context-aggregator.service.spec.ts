@@ -26,8 +26,11 @@ describe('ContextAggregatorService', () => {
 
   beforeEach(() => {
     userRepo = { findById: jest.fn() };
-    collegeRepo = { search: jest.fn().mockResolvedValue({ results: [rvce], totalResults: 1 }) };
-    cutoffService = { getTrend: jest.fn().mockResolvedValue([]) };
+    collegeRepo = {
+      search: jest.fn().mockResolvedValue({ results: [rvce], totalResults: 1 }),
+      findMentionedInText: jest.fn().mockResolvedValue([]),
+    };
+    cutoffService = { getTrend: jest.fn().mockResolvedValue([]), findCollegeCutoffsForContext: jest.fn().mockResolvedValue([]) };
     predictionService = { getPrediction: jest.fn() };
     scholarshipService = { getMatched: jest.fn().mockResolvedValue([]) };
     financialDashboardService = { getDashboard: jest.fn() };

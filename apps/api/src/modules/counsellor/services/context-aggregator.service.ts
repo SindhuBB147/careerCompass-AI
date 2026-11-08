@@ -12,6 +12,8 @@ import { REPORT_TYPE_LABELS } from '../../student-reports/report-labels';
 import { StructuredContextItem } from '../../../common/ai-client/ai-service.client';
 import { buildStudentContext } from '../../../common/utils/student-context.util';
 import { RememberedSlots } from './conversation-memory.service';
+import type { AttachmentContextSource } from './counsellor-attachment.service';
+import { selectAttachmentExcerpt } from './attachment-excerpt.util';
 
 const TOPIC_KEYWORDS: Record<string, string[]> = {
   admissions: ['college', 'cutoff', 'rank', 'admission', 'admit', 'safe', 'chance', 'seat', 'compare', 'counselling', 'counseling', 'branch', 'choice'],
@@ -19,6 +21,88 @@ const TOPIC_KEYWORDS: Record<string, string[]> = {
   financial: ['fee', 'cost', 'hostel', 'loan', 'emi', 'roi', 'budget', 'expense', 'afford', 'tuition'],
   career: ['skill', 'certification', 'internship', 'career', 'roadmap', 'job', 'placement prep'],
 };
+
+// ── Query slot detection for verified-cutoff grounding ─────────────────────
+// Explicit codes as students type them ("GM", "2AG", "KKR"…), matched as
+// whole words, case-insensitively.
+const CATEGORY_CODES = ['GM', 'GMK', 'GMR', '1G', '1K', '1R', '2AG', '2AK', '2AR', '2BG', '2BK', '2BR', '3AG', '3AK', '3AR',
+  '3BG', '3BK', '3BR', 'SCG', 'SCK', 'SCR', 'STG', 'STK', 'STR', 'KKR'];
+// Profile / shorthand category -> KCET cutoff category code.
+const KCET_CATEGORY_FROM_PROFILE: Record<string, string> = {
+  GM: 'GM', GENERAL: 'GM', SC: 'SCG', ST: 'STG', 'CAT-1': '1G', CAT1: '1G', '1': '1G', '2A': '2AG', '2B': '2BG', '3A': '3AG', '3B': '3BG',
+};
+// [question pattern, cutoff courseName pattern, label]
+const BRANCH_PATTERNS: [RegExp, RegExp, string][] = [
+  [/\b(cse|computer science)\b/i, /computer science/i, 'Computer Science'],
+  [/\b(ise|information science)\b/i, /information science/i, 'Information Science'],
+  [/\b(ece|electronics (and|&) communication)\b/i, /electronics\s*(and|&)?\s*communication/i, 'Electronics & Communication'],
+  [/\b(eee|electrical)\b/i, /electrical/i, 'Electrical & Electronics'],
+  [/\b(ai ?(&|and)? ?ml|aiml|artificial intelligence|machine learning)\b/i, /artificial intelligence|machine learning/i, 'AI / ML'],
+  [/\bdata science\b/i, /data science/i, 'Data Science'],
+  [/\b(mech|mechanical)\b/i, /mechanical/i, 'Mechanical'],
+  [/\bcivil\b/i, /civil/i, 'Civil'],
+  [/\b(biotech|biotechnology)\b/i, /bio\s*-?\s*tech/i, 'Biotechnology'],
+  [/\b(aero|aerospace|aeronautical)\b/i, /aero/i, 'Aerospace / Aeronautical'],
+  [/\bchemical\b/i, /chemical/i, 'Chemical'],
+];
+
+export function detectExamInQuery(query: string): 'KCET' | 'COMEDK' | 'NEET' | null {
+  if (/\bcomedk\b/i.test(query)) return 'COMEDK';
+  if (/\bneet\b/i.test(query)) return 'NEET';
+  if (/\b(kcet|kea|cet)\b/i.test(query)) return 'KCET';
+  return null;
+}
+
+export function detectCategoryInQuery(query: string): string | null {
+  for (const code of CATEGORY_CODES) {
+    if (new RegExp(`(^|[^a-z0-9])${code}([^a-z0-9]|$)`, 'i').test(query)) return code;
+  }
+  if (/\bgeneral (merit|category)\b/i.test(query)) return 'GM';
+  // Case-sensitive: "SC"/"ST" as typed codes, not "St." in a college name.
+  if (/\bSC\b/.test(query)) return 'SCG';
+  if (/\bST\b/.test(query)) return 'STG';
+  if (/\bcat(egory)?[\s-]*1\b/i.test(query)) return '1G';
+  const m = query.match(/\b([23][ab])\b/i);
+  return m ? `${m[1].toUpperCase()}G` : null;
+}
+
+export function detectBranchInQuery(query: string): { pattern: RegExp; label: string } | null {
+  const hit = BRANCH_PATTERNS.find(([q]) => q.test(query));
+  return hit ? { pattern: hit[1], label: hit[2] } : null;
+}
+
+// Per-file share of the ai-service prompt's context budget
+// (prompt_builder.build_system_prompt, max_context_chars=6000).
+export const ATTACHMENT_EXCERPT_CHARS = 4000;
+// "attached"/"uploaded" anywhere, or a file word owned by the student ("my
+// marks card", "this pdf"). A bare "documents" is an admissions question.
+// Keep in sync with _ATTACHMENT_REFERENCE in ai-service's fallback_provider.py.
+const ATTACHMENT_REFERENCE = /\b(attach\w*|upload\w*)\b|\b(my|this|that)\s+(?:\w+\s+){0,2}(files?|documents?|docs?|docx|pdf|txt|marks? ?(card|sheet|memo)s?|marksheets?|grade ?cards?|score ?cards?|transcripts?|resume|cv|report ?cards?)\b/i;
+
+export function queryRefersToAttachment(query: string): boolean {
+  return ATTACHMENT_REFERENCE.test(query);
+}
+
+/**
+ * Turns the student's own conversation attachments into structured-context
+ * items of type "attachment". The content is the file's extracted text,
+ * unchanged. Long files are cut to the query-relevant excerpt
+ * (selectAttachmentExcerpt), never paraphrased.
+ */
+export function buildAttachmentContextItems(sources: AttachmentContextSource[], query: string): StructuredContextItem[] {
+  return sources.map(s => {
+    const { excerpt, partial } = selectAttachmentExcerpt(s.text, query, ATTACHMENT_EXCERPT_CHARS);
+    const pages = s.pageCount ? `, ${s.pageCount} page${s.pageCount === 1 ? '' : 's'}` : '';
+    return {
+      type: 'attachment',
+      id: s.attachmentId,
+      title: `Attached file: ${s.filename} (${s.kind.toUpperCase()}${pages})`,
+      content: partial || s.truncated
+        ? `${excerpt}\n(Excerpt — only part of this file's text is shown.)`
+        : excerpt,
+    };
+  });
+}
 
 export interface AggregatedContext {
   studentContext: Record<string, unknown>;
@@ -49,7 +133,9 @@ export class ContextAggregatorService {
     private readonly reportGeneratorService: ReportGeneratorService,
   ) {}
 
-  async gather(userId: string, query: string, rememberedSlots?: RememberedSlots): Promise<AggregatedContext> {
+  async gather(
+    userId: string, query: string, rememberedSlots?: RememberedSlots, attachments: AttachmentContextSource[] = [],
+  ): Promise<AggregatedContext> {
     const user = await this.userRepo.findById(userId);
     const topics = this.detectTopics(query);
     const structuredContext: StructuredContextItem[] = [];
@@ -71,23 +157,44 @@ export class ContextAggregatorService {
     // mentioned in an earlier turn but didn't repeat in this literal message
     // (e.g. "recommend colleges" after an earlier "I want CSE in Bangalore").
     let matchedColleges: any[] = [];
+    let mentionedColleges: any[] = [];
     try {
-      const augmentedQuery = this.augmentQuery(query, rememberedSlots);
-      const result = await this.collegeRepo.search({ q: augmentedQuery, page: 1, limit: 3 });
-      matchedColleges = result.results ?? [];
+      // Colleges the question actually names ("…at RV College of
+      // Engineering", "RVCE vs BMSCE") come first. search() matches the
+      // whole query string against names, so for a natural-language
+      // question it found nothing and the counsellor got no college data.
+      mentionedColleges = await this.collegeRepo.findMentionedInText(query, 3);
+      if (mentionedColleges.length) {
+        matchedColleges = mentionedColleges;
+      } else {
+        const augmentedQuery = this.augmentQuery(query, rememberedSlots);
+        const result = await this.collegeRepo.search({ q: augmentedQuery, page: 1, limit: 3 });
+        matchedColleges = result.results ?? [];
+      }
       for (const college of matchedColleges) {
         const latestPlacement = [...(college.placementSummary ?? [])].sort((a: any, b: any) => b.year - a.year)[0];
+        const pkg = latestPlacement?.medianPackage ?? latestPlacement?.averagePackage;
+        const placementText = latestPlacement
+          ? `Placement ${latestPlacement.year}: ` + [
+            latestPlacement.placementPercentage != null ? `${latestPlacement.placementPercentage}% placed` : null,
+            pkg != null ? `${latestPlacement.medianPackage != null ? 'median' : 'average'} package ₹${pkg} LPA` : null,
+            latestPlacement.highestPackage != null ? `highest ₹${latestPlacement.highestPackage} LPA` : null,
+          ].filter(Boolean).join(', ') + '.'
+          : 'No placement data on file.';
         structuredContext.push({
           type: 'college',
           id: String(college._id ?? college.id),
           title: college.name,
-          content: `${college.name}, ${college.city ?? college.state}. Type: ${college.collegeType}. NIRF rank: ${college.accreditation?.nirfRank ?? 'N/A'}, NAAC: ${college.accreditation?.naac ?? 'N/A'}. ` +
-            `Courses: ${(college.courses ?? []).map((c: any) => c.name).join(', ') || 'N/A'}. ` +
-            (latestPlacement ? `Placement ${latestPlacement.year}: ${latestPlacement.placementPercentage}% placed, median package ₹${latestPlacement.medianPackage}.` : 'No placement data on file.'),
+          content: `${college.name}, ${college.city ?? college.state}. Type: ${college.collegeType ?? 'N/A'}. NIRF rank: ${college.accreditation?.nirfRank ?? 'N/A'}, NAAC: ${college.accreditation?.naac ?? 'N/A'}. ` +
+            `Courses: ${(college.courses ?? []).map((c: any) => c.name).join(', ') || 'N/A'}. ` + placementText,
         });
       }
     } catch (err) {
       this.logger.warn(`College lookup failed: ${(err as Error).message}`);
+    }
+
+    if (topics.has('admissions') && mentionedColleges.length) {
+      await this.addVerifiedCutoffsForMentionedColleges(query, user, mentionedColleges, structuredContext);
     }
 
     if (topics.has('admissions') && user) {
@@ -202,7 +309,78 @@ export class ContextAggregatorService {
       this.logger.warn(`Report lookup failed: ${(err as Error).message}`);
     }
 
+    // The student's own files for this conversation. They go first when
+    // this message carries them or the question points at a file, so they
+    // fit within ai-service's context budget. Otherwise they go last and
+    // platform data takes priority.
+    if (attachments.length) {
+      const items = buildAttachmentContextItems(attachments, query);
+      if (attachments.some(a => a.current) || queryRefersToAttachment(query)) structuredContext.unshift(...items);
+      else structuredContext.push(...items);
+    }
+
     return { studentContext, structuredContext };
+  }
+
+  /**
+   * Verified cutoff rows for colleges the student named, using the exam /
+   * category / branch from the question itself (falling back to the
+   * profile, then KCET + GM). Independent of exam profiles, so "what was
+   * RVCE's CSE closing rank for GM?" is grounded even for a new student.
+   * When nothing matches, an explicit "no verified record" item is added so
+   * the answer can say exactly what is missing instead of guessing.
+   */
+  private async addVerifiedCutoffsForMentionedColleges(
+    query: string,
+    user: any,
+    colleges: any[],
+    structuredContext: StructuredContextItem[],
+  ): Promise<void> {
+    const examCode = detectExamInQuery(query) ?? (user?.examProfiles?.[0]?.examCode as string | undefined) ?? 'KCET';
+    if (examCode === 'NEET') return; // NEET cutoffs are exposed through the predictor, not per college here.
+    const profileCategory = String(user?.examProfiles?.find((p: any) => p.examCode === examCode)?.categoryUsed ?? user?.category ?? '').toUpperCase();
+    const category = detectCategoryInQuery(query)
+      ?? (examCode === 'COMEDK' ? (profileCategory === 'KKR' ? 'KKR' : 'GM') : KCET_CATEGORY_FROM_PROFILE[profileCategory] ?? 'GM');
+    const branch = detectBranchInQuery(query);
+
+    for (const college of colleges.slice(0, 2)) {
+      const collegeId = String(college._id ?? college.id);
+      try {
+        const rows = await this.cutoffService.findCollegeCutoffsForContext(collegeId, {
+          examCode, category, coursePattern: branch?.pattern, limit: 60,
+        });
+        const scope = `${examCode} ${category}${branch ? ` ${branch.label}` : ''}`;
+        if (!rows.length) {
+          structuredContext.push({
+            // Distinct type so the AI service can tell "checked, nothing
+            // verified" apart from real cutoff rows.
+            type: 'cutoff_missing',
+            id: `cutoff-none-${collegeId}-${examCode}-${category}`,
+            title: `No verified ${scope} cutoff at ${college.name}`,
+            content: `CareerCompass has no verified ${scope} closing-rank record for ${college.name}. Do not estimate one.`,
+          });
+          continue;
+        }
+        // Group rounds under course + year: "Computer Science Engineering (2023): R1 242, R2 260, R3 281".
+        const groups = new Map<string, { label: string; rounds: string[] }>();
+        for (const row of rows as any[]) {
+          const key = `${row.courseName ?? row.courseId}|${row.year}`;
+          const group = groups.get(key) ?? { label: `${row.courseName ?? row.courseId} (${row.year})`, rounds: [] };
+          group.rounds.push(`R${row.round ?? '?'} ${Number(row.closingRank).toLocaleString('en-IN')}`);
+          groups.set(key, group);
+        }
+        const lines = [...groups.values()].slice(0, 8).map(g => `${g.label}: ${g.rounds.join(', ')}`);
+        const sourceFile = (rows as any[]).find(r => r.metadata?.sourceFile)?.metadata?.sourceFile;
+        structuredContext.push({
+          type: 'cutoff',
+          id: `cutoff-${collegeId}-${examCode}-${category}${branch ? `-${branch.label}` : ''}`,
+          title: `Verified ${scope} closing ranks at ${college.name}`,
+          content: `${lines.join('; ')}.` + (sourceFile ? ` Source: official counselling cutoff list (${sourceFile}).` : ''),
+        });
+      } catch (err) {
+        this.logger.warn(`Verified cutoff lookup failed for ${college.name}: ${(err as Error).message}`);
+      }
+    }
   }
 
   private async addPredictionsAndCutoffs(

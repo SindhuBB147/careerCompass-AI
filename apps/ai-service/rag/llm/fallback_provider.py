@@ -1,29 +1,180 @@
 import re
-from typing import List
+from typing import List, Optional, Sequence, Tuple
 
 from .base import LLMProvider, LlmMessage, LlmResult
 
+# Words that show the student is asking about a file they attached:
+# "attached"/"uploaded" anywhere, or a file word owned by the student ("my
+# marks card", "this pdf"). A bare "documents" ("what documents do I need for
+# counselling?") is an admissions question, not a reference to the file.
+# Keep in sync with ATTACHMENT_REFERENCE in Nest's context-aggregator.service.ts.
+_ATTACHMENT_REFERENCE = re.compile(
+    r"\b(attach\w*|upload\w*)\b"
+    r"|\b(my|this|that)\s+(?:\w+\s+){0,2}(files?|documents?|docs?|docx|pdf|txt|marks? ?(card|sheet|memo)s?|"
+    r"marksheets?|grade ?cards?|score ?cards?|transcripts?|resume|cv|report ?cards?)\b",
+    re.IGNORECASE,
+)
+_QUERY_STOPWORDS = {
+    "the", "and", "for", "are", "was", "what", "which", "who", "how", "why", "when", "where", "does", "did", "can",
+    "could", "should", "would", "will", "with", "from", "this", "that", "these", "those", "there", "their", "about",
+    "into", "your", "you", "have", "has", "had", "its", "not", "but", "all", "any", "tell", "give", "show", "please",
+    "get", "got", "score", "scored", "marks", "mark", "much", "many", "say", "says", "said", "mention", "mentioned",
+    "attached", "attachment", "attach", "file", "document", "doc", "pdf", "docx", "txt", "uploaded", "upload",
+    "summarise", "summarize", "summary", "explain", "read", "check", "review", "see", "look", "based", "find",
+}
+_MAX_QUOTED_LINES = 20
+_MAX_QUOTED_CHARS = 1500
+_MAX_MATCHED_LINES = 8
+_FENCE = "`" * 3
+
 
 class FallbackTemplateProvider(LLMProvider):
-    """Deterministic student guidance for use when an LLM is unavailable."""
+    """Deterministic student guidance for use when an LLM is unavailable.
+
+    `verified_records` are (tag, title, content) cutoff records that Nest
+    looked up in CareerCompass's own database for this question (context
+    items of type "cutoff"). They are real, verified data — so when the
+    student asks for a cutoff and such records exist, they are listed
+    verbatim with their [S#] tags (which become citations) instead of the
+    template claiming no record exists. Nothing is estimated or invented.
+
+    `attachments` are (tag, title, content) items of type "attachment": text
+    Nest extracted from files the student attached to this conversation.
+    Guidance mode cannot summarise or interpret a file. When the student
+    asks about one, it quotes the matching lines (or the opening of the file)
+    word for word, with the [S#] tag, and says plainly that it is quoting,
+    not summarising.
+    """
 
     name = "fallback"
+    MAX_RECORDS = 3
+    MAX_ATTACHMENTS = 2
+
+    def __init__(
+        self,
+        verified_records: Optional[Sequence[Tuple[str, str, str]]] = None,
+        missing_records: Optional[Sequence[Tuple[str, str]]] = None,
+        attachments: Optional[Sequence[Tuple[str, str, str]]] = None,
+        tool_answer: Optional[str] = None,
+        tool_sources: Optional[Sequence[str]] = None,
+    ):
+        self.tool_answer = (tool_answer or "").strip()
+        self.tool_sources = list(tool_sources or [])
+        self.verified_records = list(verified_records or [])[: self.MAX_RECORDS]
+        # (tag, title) of lookups Nest ran that found no verified row.
+        self.missing_records = list(missing_records or [])[: self.MAX_RECORDS]
+        self.attachments = list(attachments or [])[: self.MAX_ATTACHMENTS]
+
+    def _missing_note(self) -> str:
+        checked = "; ".join(f"{title} [{tag}]" for tag, title in self.missing_records)
+        return (
+            f"\n\nI checked CareerCompass’s verified cutoff data: {checked}. I won’t estimate a rank for it — "
+            "compare the same exam, branch, category or seat type, year, and round on the Predictions page or in the current official bulletin."
+        )
 
     async def generate(self, system_prompt: str, history: List[LlmMessage], user_query: str) -> LlmResult:
         guidance = self._guidance_for(user_query)
+        attachment_answer = self._attachment_answer(user_query, guidance)
+        if attachment_answer:
+            return LlmResult(text=attachment_answer, model="fallback-template", provider=self.name, degraded=True)
+        if self.tool_answer:
+            # Written by Nest from CareerCompass records for this exact
+            # question; returned verbatim, never paraphrased.
+            cite = " ".join(f"[{tag}]" for tag in self.tool_sources)
+            text = self.tool_answer + (f"\n\nSource: CareerCompass verified records {cite}" if cite else "")
+            return LlmResult(text=text, model="fallback-template", provider=self.name, degraded=True)
         if not guidance:
             guidance = (
                 "I can help with entrance exams, counselling, engineering branches, and career preparation. "
                 "What specific exam, branches, or career goal are you asking about?"
             )
+        if self.verified_records and self._needs_verified_data(user_query):
+            lines = "\n".join(f"- **{title}** [{tag}]: {content}" for tag, title, content in self.verified_records)
+            text = (
+                "## Verified cutoff records\n" + lines + "\n\n"
+                "These are historical closing ranks for the exact exam, category, course and round shown — "
+                "useful for a shortlist, but they cannot guarantee a future seat.\n\n" + guidance
+            )
+            if self.missing_records:
+                text += self._missing_note()
+            return LlmResult(text=text, model="fallback-template", provider=self.name, degraded=True)
+
         data_note = ""
-        if self._needs_verified_data(user_query):
+        if self.missing_records and self._needs_verified_data(user_query):
+            data_note = self._missing_note()
+        elif self._needs_verified_data(user_query):
             data_note = (
                 "\n\nI don’t have a verified record for the specific college, cutoff, or current rule you asked about, "
                 "so I won’t estimate it. Compare the same exam, branch, category or seat type, year, and round in "
                 "the Predictions page or the current official bulletin."
             )
         return LlmResult(text=guidance + data_note, model="fallback-template", provider=self.name, degraded=True)
+
+    # ── Student attachments ──────────────────────────────────────────────────
+
+    @staticmethod
+    def _query_terms(query: str) -> List[str]:
+        words = re.findall(r"[^\W_]+", query.lower())
+        return list(dict.fromkeys(w for w in words if len(w) >= 3 and w not in _QUERY_STOPWORDS))
+
+    @staticmethod
+    def _file_lines(content: str) -> List[str]:
+        # Drop Nest's excerpt note; keep the student's own text exactly.
+        return [ln for ln in content.split("\n") if ln.strip() and not ln.startswith("(Excerpt — ")]
+
+    @staticmethod
+    def _quote(lines: List[str]) -> str:
+        # A fenced block shows the file's text verbatim and stops any
+        # markdown inside the student's file from being rendered.
+        body = "\n".join(ln.replace(_FENCE, "'''") for ln in lines)
+        return f"{_FENCE}text\n{body}\n{_FENCE}"
+
+    def _attachment_answer(self, query: str, guidance: str) -> str:
+        """Answer from the student's attached files, by quoting them.
+
+        Runs when the question names a file ("my attached marks card"), or
+        when it doesn't match any guidance topic but its specific words
+        ("chemistry") appear in an attached file. Otherwise it returns ""
+        and the normal guidance runs.
+        """
+        if not self.attachments:
+            return ""
+        refers = bool(_ATTACHMENT_REFERENCE.search(query))
+        if not refers and guidance:
+            return ""
+        # "my attached marks card" names the file. Its words ("card") are
+        # not what the student wants found inside it.
+        terms = self._query_terms(_ATTACHMENT_REFERENCE.sub(" ", query))
+
+        sections: List[str] = []
+        for tag, title, content in self.attachments:
+            lines = self._file_lines(content)
+            matched = [ln for ln in lines if any(t in ln.lower() for t in terms)][:_MAX_MATCHED_LINES]
+            if matched:
+                shown = ", ".join(f"“{t}”" for t in terms[:4])
+                sections.append(f"## {title} [{tag}]\nLines in your file that mention {shown}:\n\n{self._quote(matched)}")
+            elif refers:
+                opening: List[str] = []
+                used = 0
+                for ln in lines[:_MAX_QUOTED_LINES]:
+                    if used + len(ln) > _MAX_QUOTED_CHARS and opening:
+                        break
+                    opening.append(ln)
+                    used += len(ln)
+                note = f"\n\nShowing the first {len(opening)} of {len(lines)} lines." if len(lines) > len(opening) else ""
+                sections.append(
+                    f"## {title} [{tag}]\nHere is the text I read from your file, word for word:\n\n{self._quote(opening)}{note}"
+                )
+
+        if not sections:
+            return ""
+        # No topic guidance is appended. The question is about the file, and
+        # the keyword templates misfire on words like "summarise" (it
+        # contains "ise").
+        return "\n\n".join(sections) + (
+            "\n\nGuidance mode can’t summarise or interpret files, so I’ve quoted your file exactly instead of guessing. "
+            "Ask about a specific subject, mark, skill or section and I’ll show the lines that mention it."
+        )
 
     @staticmethod
     def _needs_verified_data(query: str) -> bool:

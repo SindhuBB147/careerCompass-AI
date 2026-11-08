@@ -14,7 +14,7 @@ describe('Counsellor ChatInput', () => {
     const input = screen.getByRole('textbox', { name: /message the ai counsellor/i });
     fireEvent.change(input, { target: { value: '  Explain KCET.  ' } });
     fireEvent.keyDown(input, { key: 'Enter', code: 'Enter' });
-    expect(onSend).toHaveBeenCalledWith('Explain KCET.');
+    expect(onSend).toHaveBeenCalledWith('Explain KCET.', []);
   });
 
   it('does not send whitespace-only messages', () => {
@@ -37,6 +37,6 @@ describe('Counsellor ChatInput', () => {
     const send = screen.getByRole('button', { name: /send message/i });
     expect(send).toBeEnabled();
     fireEvent.click(send);
-    expect(onSend).toHaveBeenCalledWith('I would like help comparing engineering branches.');
+    expect(onSend).toHaveBeenCalledWith('I would like help comparing engineering branches.', []);
   });
 });

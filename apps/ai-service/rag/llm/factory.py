@@ -56,7 +56,11 @@ def instantiate_llm_provider(provider: str, settings: Settings) -> LLMProvider:
             base_url=settings.openai_base_url,
         )
     if provider == "gemini":
-        return GeminiProvider(api_key=settings.gemini_api_key, model=settings.gemini_model)
+        return GeminiProvider(
+            api_key=settings.gemini_api_key,
+            model=settings.gemini_model,
+            timeout_seconds=getattr(settings, "llm_timeout_seconds", 60.0),
+        )
     if provider == "ollama":
         return OllamaProvider(base_url=settings.ollama_base_url, model=settings.ollama_model)
     return FallbackTemplateProvider()

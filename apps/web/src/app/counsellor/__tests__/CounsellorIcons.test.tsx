@@ -1,5 +1,5 @@
 import React from 'react';
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { ChatSidebar } from '../components/ChatSidebar';
 import { ChatInput } from '../components/ChatInput';
@@ -11,9 +11,12 @@ import { QuickActions } from '../components/QuickActions';
 vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }));
+vi.mock('../../../components/ui/ReportDownloadButton', () => ({
+  ReportDownloadButton: () => <button type="button" aria-label="Download Conversation PDF" />,
+}));
 
 describe('AI Counsellor Icon Rendering', () => {
-  it('renders ChatSidebar with search, new chat, history, and quick nav icons', () => {
+  it('renders ChatSidebar with search, new chat, history rows and the clear-all footer', () => {
     const { container } = render(
       <ChatSidebar
         sessions={[
@@ -37,8 +40,10 @@ describe('AI Counsellor Icon Rendering', () => {
     // Verify Search input
     expect(screen.getByLabelText(/search conversations/i)).toBeDefined();
 
-    // Verify recent section label
-    expect(screen.getByText(/recent/i)).toBeDefined();
+    // Verify the history row, its options menu button and the footer actions
+    expect(screen.getByRole('button', { name: /^test session 1/i })).toBeDefined();
+    expect(screen.getByRole('button', { name: /options for test session 1/i })).toBeDefined();
+    expect(screen.getByRole('button', { name: /clear all/i })).toBeDefined();
   });
 
   it('renders ChatInput with send, mic, and paperclip attachment icons', () => {
@@ -57,7 +62,7 @@ describe('AI Counsellor Icon Rendering', () => {
     expect(svgs.length).toBeGreaterThan(0);
   });
 
-  it('renders MessageActions with feedback, copy, share, download, bookmark, and regenerate icons', () => {
+  it('renders MessageActions with feedback and copy, and share/download/bookmark/regenerate/report in the more menu', () => {
     const mockMessage = {
       role: 'assistant' as const,
       content: 'Hello, this is a test response.',
@@ -74,29 +79,34 @@ describe('AI Counsellor Icon Rendering', () => {
         sessionId="s1"
         onFeedback={vi.fn()}
         onRegenerate={vi.fn()}
+        canRegenerate
       />
     );
 
     expect(screen.getByLabelText(/^Helpful$/i)).toBeDefined();
     expect(screen.getByLabelText(/not helpful/i)).toBeDefined();
     expect(screen.getByLabelText(/copy/i)).toBeDefined();
-    expect(screen.getByLabelText(/share/i)).toBeDefined();
-    expect(screen.getByLabelText(/download/i)).toBeDefined();
-    expect(screen.getByLabelText(/bookmark/i)).toBeDefined();
-    expect(screen.getByLabelText(/regenerate/i)).toBeDefined();
+    expect(screen.getByRole('button', { name: /regenerate response/i })).toBeDefined();
 
-    const svgs = container.querySelectorAll('svg');
-    expect(svgs.length).toBe(8);
+    // Like, dislike, copy, regenerate and "more" (jsdom has no speechSynthesis, so no speaker button)
+    expect(container.querySelectorAll('svg').length).toBe(5);
+
+    fireEvent.click(screen.getByRole('button', { name: /more actions/i }));
+    expect(screen.getByRole('menuitem', { name: /share/i })).toBeDefined();
+    expect(screen.getByRole('menuitem', { name: /download/i })).toBeDefined();
+    expect(screen.getByRole('menuitem', { name: /bookmark/i })).toBeDefined();
+    expect(screen.getByRole('menuitem', { name: /regenerate/i })).toBeDefined();
+    expect(screen.getByRole('menuitem', { name: /report/i })).toBeDefined();
   });
 
-  it('renders WelcomeScreen with suggestion card icons', () => {
+  it('renders WelcomeScreen with the seven quick-action icons', () => {
     const { container } = render(<WelcomeScreen onPick={vi.fn()} />);
 
-    expect(screen.getByText(/kcet vs comedk/i)).toBeDefined();
-    expect(screen.getByText(/closing ranks/i)).toBeDefined();
+    expect(screen.getByRole('button', { name: /check admission chances/i })).toBeDefined();
+    expect(screen.getByRole('button', { name: /build career roadmap/i })).toBeDefined();
 
     const svgs = container.querySelectorAll('svg');
-    expect(svgs.length).toBe(7); // 1 top sparkles + 6 suggestion icons
+    expect(svgs.length).toBe(8); // 1 compass mark + 7 quick-action icons
   });
 
   it('renders QuickActions with action icons', () => {

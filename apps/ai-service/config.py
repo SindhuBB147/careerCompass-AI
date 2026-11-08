@@ -48,13 +48,17 @@ class Settings:
         )
 
         self.gemini_api_key = os.getenv("GEMINI_API_KEY") or None
-        self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-1.5-flash")
+        self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
 
         self.ollama_base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
         self.ollama_model = os.getenv("OLLAMA_MODEL", "llama3.1")
         self.ollama_embedding_model = os.getenv(
             "OLLAMA_EMBEDDING_MODEL", "nomic-embed-text"
         )
+
+        # Per-request LLM timeout. Current "thinking" models routinely need
+        # more than the old 30s; on timeout the pipeline falls back anyway.
+        self.llm_timeout_seconds = float(os.getenv("LLM_TIMEOUT_SECONDS", "60"))
 
         self.llm_provider = os.getenv("LLM_PROVIDER") or self._auto_llm_provider()
         self.embedding_provider = (

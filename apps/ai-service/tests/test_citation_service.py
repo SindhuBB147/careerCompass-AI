@@ -37,3 +37,15 @@ def test_snippet_is_truncated_for_long_content():
 def test_snippet_untouched_for_short_content():
     citations = build_citations("[S1]", ITEMS)
     assert citations[0].snippet == "RVCE CSE closing rank 5000"
+
+
+def test_degraded_fallback_answer_without_tags_cites_nothing():
+    # A rule-based fallback answer never reads the context, so it must not be
+    # presented alongside context records it did not use.
+    citations = build_citations("Generic offline guidance with no markers.", ITEMS, degraded=True)
+    assert citations == []
+
+
+def test_degraded_answer_with_explicit_tags_still_cites_them():
+    citations = build_citations("Per [S1].", ITEMS, degraded=True)
+    assert [c.tag for c in citations] == ["S1"]
