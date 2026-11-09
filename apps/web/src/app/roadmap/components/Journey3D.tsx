@@ -33,14 +33,6 @@ const Journey3D: React.FC<Journey3DProps> = ({ roadmap, onMilestoneSelect }) => 
   const prefersReduced = typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
   const [hoveredKey, setHoveredKey] = React.useState<string | null>(null);
 
-  if (prefersReduced) {
-    return (
-      <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
-        3‑D journey visualization (reduced‑motion mode)
-      </div>
-    );
-  }
-
   // Positions along a smooth arc
   const points = useMemo(() => {
     const count = milestones.length || 1;
@@ -59,6 +51,17 @@ const Journey3D: React.FC<Journey3DProps> = ({ roadmap, onMilestoneSelect }) => 
     c.curveType = 'catmullrom';
     return c;
   }, [points]);
+
+  // Early return only after every hook above has run — returning before the
+  // useMemo calls made the hook order depend on prefers-reduced-motion
+  // (react-hooks/rules-of-hooks), which crashes when the setting changes.
+  if (prefersReduced) {
+    return (
+      <div style={{ padding: '24px', textAlign: 'center', color: 'var(--text-muted)' }}>
+        3‑D journey visualization (reduced‑motion mode)
+      </div>
+    );
+  }
 
   // Legend for status colors
   const Legend = () => (

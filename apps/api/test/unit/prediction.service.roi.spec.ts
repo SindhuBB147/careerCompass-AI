@@ -84,7 +84,7 @@ describe('PredictionService.getRoi', () => {
     const cachedEstimate = {
       totalInvestment: 1, tuitionAndFees: 1, livingCost: 1, scholarshipSavings: 0, netCost: 1,
       projectedPackageAnnual: 1000000, highestPackageAnnual: 2000000, placementPercentage: 90,
-      paybackYears: 1, roiPercent: 50, durationYears: 4,
+      paybackYears: 1, roiPercent: 50, durationYears: 4, packageBasis: 'median',
     };
     model.findOne.mockReturnValue({
       exec: jest.fn().mockResolvedValue({ roiEstimate: cachedEstimate, expiresAt: new Date(Date.now() + 1000 * 60) }),
@@ -98,6 +98,26 @@ describe('PredictionService.getRoi', () => {
     collegeRepo.findById.mockResolvedValue(makeCollege({ college: { placementSummary: [] } }));
     const result = await service.getRoi('user-1', 'col-1', 'CSE');
     expect(result.projectedPackageAnnual).toBe(5 * 100000); // documented fallback: 5 LPA
+    expect(result.packageBasis).toBe('default');
     expect(result.placementPercentage).toBeNull();
+  });
+
+  it('uses the recorded average package when a placement year has no median (most records)', async () => {
+    collegeRepo.findById.mockResolvedValue(makeCollege({
+      college: { placementSummary: [{ year: 2025, averagePackage: 15.24, highestPackage: 67, placementPercentage: 83 }] },
+    }));
+    const result = await service.getRoi('user-1', 'col-1', 'CSE');
+    expect(result.projectedPackageAnnual).toBe(1524000);
+    expect(result.packageBasis).toBe('average');
+  });
+
+  it('ignores a cached estimate computed before packageBasis existed', async () => {
+    (service as any).model.findOne = jest.fn().mockReturnValue({
+      exec: jest.fn().mockResolvedValue({ roiEstimate: { projectedPackageAnnual: 500000 }, expiresAt: new Date(Date.now() + 60_000) }),
+    });
+    collegeRepo.findById.mockResolvedValue(makeCollege({}));
+    const result = await service.getRoi('user-1', 'col-1', 'CSE');
+    expect(collegeRepo.findById).toHaveBeenCalled();
+    expect(result.packageBasis).toBe('median');
   });
 });

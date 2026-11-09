@@ -11,6 +11,7 @@ import {
   type WishlistSortBy, type RecentlyViewedItem, type WishlistInsight, type WishlistScoreRow,
 } from '../../lib/wishlist-api';
 import { ReportDownloadButton } from '../../components/ui/ReportDownloadButton';
+import { collegeHref } from '../../lib/college-href';
 
 const MAX_COMPARE = 4;
 
@@ -363,7 +364,7 @@ function RecentlyViewedPanel({
           <div key={item.collegeId} className="card-editorial wishlist-recently-viewed-row">
             <img src={item.college.logo} alt="" className="colleges-compare-logo" />
             <div className="wishlist-recently-viewed-info">
-              <Link href={`/colleges/${item.college.slug}`} className="colleges-compare-name">{item.college.name}</Link>
+              <Link href={collegeHref(item.college)} className="colleges-compare-name">{item.college.name}</Link>
               <span className="colleges-card-location">📍 {item.college.city}, {item.college.state} • Viewed {new Date(item.viewedAt).toLocaleDateString('en-IN')}</span>
             </div>
             <button type="button" className="btn-editorial-secondary" onClick={() => onRestore(item.collegeId)}>♡ Save Again</button>

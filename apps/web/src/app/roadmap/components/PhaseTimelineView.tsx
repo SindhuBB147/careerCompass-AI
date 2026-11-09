@@ -23,7 +23,7 @@ export function PhaseTimelineView({ phases, onMilestoneUpdate }: Props) {
             <div className="roadmap-timeline-dot" data-complete={phaseProgress(phase) === 100}>{idx + 1}</div>
             {idx < phases.length - 1 && <div className="roadmap-timeline-line" />}
           </div>
-          <div style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '16px', paddingBottom: '40px' }}>
+          <div style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column', gap: '16px', paddingBottom: '40px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '16px', flexWrap: 'wrap' }}>
               <h3 className="font-serif" style={{ fontSize: '24px', margin: 0 }}>{phase.label}</h3>
               <div className="roadmap-progress-track" style={{ maxWidth: '160px' }}>

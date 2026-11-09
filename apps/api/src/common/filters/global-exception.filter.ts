@@ -43,6 +43,13 @@ export class GlobalExceptionFilter implements ExceptionFilter {
         details = { fields: body.message };
         code = 'VALIDATION_ERROR';
       }
+    } else if ((exception as { name?: string })?.name === 'CastError') {
+      // Mongoose CastError: a malformed id/value reached a query (e.g. a
+      // non-ObjectId in a URL). That's a bad request, not a server fault.
+      const cast = exception as { path?: string; kind?: string };
+      status = HttpStatus.BAD_REQUEST;
+      code = 'VALIDATION_ERROR';
+      message = `Invalid ${cast.kind === 'ObjectId' ? 'identifier' : 'value'}${cast.path ? ` for "${cast.path}"` : ''}.`;
     } else {
       this.logger.error('Unhandled exception', exception as Error);
     }

@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import type { CollegeResultCard } from '../../../lib/search-api';
 import { collegeImageSrc, onCollegeImageError } from '../../../lib/college-image';
+import { collegeHref } from '../../../lib/college-href';
 
 function formatLakh(amount: number | null): string {
   if (amount == null) return 'N/A';
@@ -25,7 +26,7 @@ interface SearchCollegeCardProps {
  * colleges-card and card-editorial classes for visual consistency.
  */
 export function SearchCollegeCard({ card, isComparing, onToggleCompare, compareDisabled }: SearchCollegeCardProps) {
-  const href = `/colleges/${card.slug}`;
+  const href = collegeHref(card);
 
   return (
     <div className="card-editorial colleges-card smart-search-result-card colleges-card--clickable" style={{ position: 'relative' }}>

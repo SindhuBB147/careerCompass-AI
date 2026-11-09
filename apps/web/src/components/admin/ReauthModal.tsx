@@ -40,7 +40,7 @@ export function ReauthModal({ actionLabel, onConfirm, onCancel }: {
       <div className="admin-form-grid">
         <div className="admin-form-group" data-span="2">
           <p style={{ margin: '0 0 10px', fontSize: '13px', color: 'var(--text-secondary)' }}>
-            "{actionLabel}" is a sensitive action — re-enter your password to continue.
+            &ldquo;{actionLabel}&rdquo; is a sensitive action — re-enter your password to continue.
           </p>
           <label className="admin-form-label" htmlFor="reauth-password">Password</label>
           <input

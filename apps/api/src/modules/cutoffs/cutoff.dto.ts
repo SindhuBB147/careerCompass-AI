@@ -33,6 +33,16 @@ export class BulkRowDto {
   @IsInt() year: number;
   @IsInt() @Min(1) round: number;
   @IsString() category: string;
+  @IsOptional() @IsString() counsellingAuthority?: string;
+  @IsOptional() @IsString() quota?: string;
+  @IsOptional() @IsString() sourceUrl?: string;
+  @IsOptional() @IsString() sourceSheet?: string;
+  @IsOptional() @IsInt() sourceRow?: number;
+  @IsOptional() @IsString() sourceRoundLabel?: string;
+  @IsOptional() @IsString() sourceAuthority?: string;
+  @IsOptional() @IsString() rankType?: string;
+  @IsOptional() @IsString() scopeNote?: string;
+  @IsOptional() @IsString() sourceFile?: string;
   @IsOptional() @IsString() branch?: string;
   @IsInt() @Min(1) closingRank: number;
 }

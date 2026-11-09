@@ -70,9 +70,12 @@ export class ReportingService {
         { $group: { _id: '$category', count: { $sum: 1 } } },
         { $project: { _id: 0, category: '$_id', count: 1 } },
       ]),
-      this.predModel.countDocuments({ computedAt: { $gte: from, $lte: to } }),
+      // The predictions collection also caches ROI estimates (examCode
+      // 'ROI', no probabilityBand) — those are not admission predictions and
+      // used to show up as a null band that crashed the admin Reports chart.
+      this.predModel.countDocuments({ computedAt: { $gte: from, $lte: to }, examCode: { $ne: 'ROI' } }),
       this.predModel.aggregate([
-        { $match: { computedAt: { $gte: from, $lte: to } } },
+        { $match: { computedAt: { $gte: from, $lte: to }, examCode: { $ne: 'ROI' }, probabilityBand: { $ne: null } } },
         { $group: { _id: '$probabilityBand', count: { $sum: 1 } } },
         { $project: { _id: 0, band: '$_id', count: 1 } },
       ]),

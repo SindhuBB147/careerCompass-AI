@@ -15,7 +15,10 @@ interface BarChartProps {
 }
 
 // Generic inline-SVG bar chart — no charting library dependency in this app.
-export function BarChart({ data, color = 'var(--accent-blue)', height = 220, formatValue }: BarChartProps) {
+export function BarChart({ data: rawData, color = 'var(--accent-blue)', height = 220, formatValue }: BarChartProps) {
+  // Aggregations can emit a null/undefined group key (e.g. records missing
+  // the grouped field) — label those instead of crashing on `.length`.
+  const data = rawData.map(d => ({ ...d, label: d.label == null || d.label === '' ? 'Not set' : String(d.label), value: Number(d.value) || 0 }));
   if (data.length === 0) {
     return <p className="admin-chart-empty">No data yet for this period.</p>;
   }

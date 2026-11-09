@@ -11,6 +11,7 @@ import { CutoffTrendChart } from '../../../components/colleges/CutoffTrendChart'
 import { CollegeCutoffsSection } from '../../../components/colleges/CollegeCutoffsSection';
 import { SeatMatrixView } from '../../../components/colleges/SeatMatrixView';
 import { collegeImageSrc, onCollegeImageError } from '../../../lib/college-image';
+import { collegeHref } from '../../../lib/college-href';
 
 const CATEGORIES_BY_EXAM: Record<string, string[]> = {
   KCET: ['GM', 'SC', 'ST', 'Cat-1', '2A', '2B', '3A', '3B'],
@@ -726,7 +727,7 @@ export default function CollegeDetailsPage() {
               <div key={item.id || item._id} className="colleges-similar-card">
                 <h3 className="font-serif colleges-similar-name">{item.name}</h3>
                 <p className="colleges-similar-meta">📍 {item.city} {item.accreditation?.nirfRank ? `• NIRF #${item.accreditation.nirfRank}` : ''}</p>
-                <Link href={`/colleges/${item.slug}`} className="btn-editorial-secondary colleges-similar-cta">View Details</Link>
+                <Link href={collegeHref(item)} className="btn-editorial-secondary colleges-similar-cta">View Details</Link>
               </div>
             ))}
           </div>

@@ -40,7 +40,8 @@
     "**/*.ts",
     "**/*.tsx",
     ".prediction-build-check/types/**/*.ts",
-    ".audit-next/types/**/*.ts"
+    ".audit-next/types/**/*.ts",
+    ".next-dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

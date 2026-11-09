@@ -8,7 +8,8 @@ import type { RankedCollegeResult } from '../types';
 vi.mock('next/link', () => ({ default: ({ children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement>) => <a {...props}>{children}</a> }));
 
 const result: RankedCollegeResult = {
-  collegeId: 'college-1', collegeName: 'Example Engineering College', nirfRank: null,
+  collegeId: 'college-1', collegeName: 'Example Engineering College', collegeImage: 'https://example.com/banner.jpg',
+  nirfRank: 42, naacGrade: 'A+', aicteApproved: true,
   discipline: 'Engineering', courseId: 'CSE', courseName: 'Computer Science and Engineering',
   probabilityPercent: null, probabilityLevel: 'Historical rank fit',
   previousYearCutoff: 12000, expectedClosingRank: null, feePerYear: null, placementAverage: null,
@@ -20,53 +21,90 @@ const result: RankedCollegeResult = {
   ],
 };
 
-describe('Prediction ResultCard college detail tabs', () => {
+describe('Prediction ResultCard', () => {
   const common = { result, selected: false, onToggleCompare: vi.fn(), compareDisabled: false };
 
-  it('keeps the college card compact and displays branch rank fit without an invented percentage', async () => {
+  it('shows the header: name, location, NIRF rank, college type and accreditation tags — no Opening Rank anywhere', () => {
     render(<ResultCard {...common} examCode="KCET" />);
     expect(screen.getByRole('heading', { name: result.collegeName })).toBeInTheDocument();
-    expect(screen.getByText('1 relevant branch')).toBeInTheDocument();
-    await userEvent.click(screen.getByText('College details · 1 branch'));
-    await userEvent.click(screen.getByRole('tab', { name: 'Branch Predictions' }));
-    expect(screen.getByText('Within historical closing rank')).toBeInTheDocument();
-    expect(screen.getByText('Probability unavailable')).toBeInTheDocument();
-    expect(screen.getByText(/Historical fit rate: 100% \(2 of 2 comparable years\)/)).toBeInTheDocument();
-    expect(screen.queryByText(/admission probability/i)).not.toBeInTheDocument();
+    expect(screen.getByText('Mysuru')).toBeInTheDocument();
+    expect(screen.getByText('NIRF #42')).toBeInTheDocument();
+    expect(screen.getByText('Private')).toBeInTheDocument();
+    expect(screen.getByText('NAAC A+')).toBeInTheDocument();
+    expect(screen.getByText('AICTE Approved')).toBeInTheDocument();
+    expect(screen.queryByText(/opening rank/i)).not.toBeInTheDocument();
   });
 
-  it('separates multi-year cutoff history from the branch view', async () => {
+  it('shows Unranked when NIRF rank is missing, and omits accreditation tags that are unavailable', () => {
+    render(<ResultCard {...common} examCode="KCET" result={{ ...result, nirfRank: null, naacGrade: null, aicteApproved: null }} />);
+    expect(screen.getByText('Unranked')).toBeInTheDocument();
+    expect(screen.queryByText(/NAAC/)).not.toBeInTheDocument();
+    expect(screen.queryByText('AICTE Approved')).not.toBeInTheDocument();
+  });
+
+  it('renders exactly the Branch / Closing Rank / Admission Probability columns, with a real computed percentage', () => {
     render(<ResultCard {...common} examCode="KCET" />);
-    await userEvent.click(screen.getByText('College details · 1 branch'));
-    await userEvent.click(screen.getByRole('tab', { name: 'Cutoff History' }));
-    expect(screen.getByText(/Strong historical rank fit: 2 of 2 years \(100% historical fit rate\) · Probability unavailable/)).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Branch' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Closing Rank' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Admission Probability' })).toBeInTheDocument();
+    expect(screen.queryByRole('columnheader', { name: /opening rank/i })).not.toBeInTheDocument();
+    expect(screen.getByText('Computer Science and Engineering')).toBeInTheDocument();
+    expect(screen.getByText('#12,000')).toBeInTheDocument();
+    // rank 10000 clears both 13000 and 12000 closing ranks -> 2/2 -> 100% High.
+    expect(screen.getByText('100% High')).toBeInTheDocument();
+    expect(screen.getByText(/not a guarantee/i)).toBeInTheDocument();
+  });
+
+  it('shows an Insufficient data pill instead of a fabricated percentage when there is less than 2 years of evidence', () => {
+    render(<ResultCard {...common} examCode="KCET" result={{ ...result, historicalCutoffs: [result.historicalCutoffs[0]] }} />);
+    expect(screen.getByText('Insufficient data')).toBeInTheDocument();
+    expect(screen.queryByText(/%/)).not.toBeInTheDocument();
+  });
+
+  it('keeps branch details collapsed by default and reveals them, without Opening Rank, on expand', async () => {
+    const user = userEvent.setup();
+    render(<ResultCard {...common} examCode="KCET" />);
+    expect(screen.queryByText('2023 · Round 3')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText('2023 · Round 3')).toBeInTheDocument();
     expect(screen.getByText('2024 · Round 3')).toBeInTheDocument();
-    expect(screen.getAllByText('Closing #12,000')).toHaveLength(2);
+    expect(screen.getByText('Closing #12,000')).toBeInTheDocument();
+    expect(screen.queryByText(/opening/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Hide' }));
+    expect(screen.queryByText('2023 · Round 3')).not.toBeInTheDocument();
   });
 
-  it('labels COMEDK category as seat type and retains navigation and compare controls', async () => {
-    render(<ResultCard {...common} examCode="COMEDK" result={{ ...result, historicalCutoffs: [{ year: 2024, round: 3, phase: 1, category: 'GM', closingRank: 12000 }] }} />);
-    expect(screen.getByRole('link', { name: 'View college profile →' })).toHaveAttribute('href', '/colleges/college-1');
-    expect(screen.getByRole('checkbox', { name: 'Compare' })).toBeInTheDocument();
-    await userEvent.click(screen.getByText('College details · 1 branch'));
-    await userEvent.click(screen.getByRole('tab', { name: 'Cutoff History' }));
+  it('does not offer an expand control when a branch has no historical cutoff evidence', () => {
+    render(<ResultCard {...common} examCode="KCET" result={{ ...result, historicalCutoffs: [] }} />);
+    expect(screen.queryByRole('button', { name: 'Details' })).not.toBeInTheDocument();
+  });
+
+  it('labels COMEDK category as seat type in the expanded detail', async () => {
+    const user = userEvent.setup();
+    render(<ResultCard {...common} examCode="COMEDK" result={{ ...result, historicalCutoffs: [...result.historicalCutoffs, { year: 2024, round: 3, phase: 1, category: 'GM', closingRank: 12000 }] }} />);
+    await user.click(screen.getByRole('button', { name: 'Details' }));
     expect(screen.getByText('Seat type: GM')).toBeInTheDocument();
-    expect(screen.getByText('2024 · Round 3 · Phase 1')).toBeInTheDocument();
   });
 
-  it('renders each unique branch as its own responsive card in a single college group', async () => {
+  it('renders every branch as a row in one card — never a duplicate card per branch', () => {
     render(<ResultCard {...common} examCode="KCET" result={{
       ...result,
       branches: [
-        { courseId: 'CSE', courseName: 'Computer Science and Engineering', openingRank: 100, previousYearCutoff: 150, studentRank: 150, probabilityPercent: null, probabilityLevel: 'Historical rank fit', historicalCutoffs: [] },
-        { courseId: 'ISE', courseName: 'Information Science and Engineering', openingRank: null, previousYearCutoff: 500, studentRank: 150, probabilityPercent: null, probabilityLevel: 'Historical rank fit', historicalCutoffs: [] },
+        { courseId: 'CSE', courseName: 'Computer Science and Engineering', previousYearCutoff: 13000, studentRank: 10000, probabilityPercent: null, probabilityLevel: 'Historical rank fit', historicalCutoffs: result.historicalCutoffs },
+        { courseId: 'ISE', courseName: 'Information Science and Engineering', previousYearCutoff: null, studentRank: 10000, probabilityPercent: null, probabilityLevel: 'Historical rank fit', historicalCutoffs: [] },
       ],
     }} />);
-    await userEvent.click(screen.getByText('College details · 2 branches'));
-    await userEvent.click(screen.getByRole('tab', { name: 'Branch Predictions' }));
-    expect(screen.getByRole('heading', { name: 'Computer Science and Engineering' })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Information Science and Engineering' })).toBeInTheDocument();
-    expect(screen.getAllByText('Probability unavailable')).toHaveLength(2);
+    expect(screen.getAllByRole('heading', { name: result.collegeName })).toHaveLength(1);
+    expect(screen.getByText('Computer Science and Engineering')).toBeInTheDocument();
+    expect(screen.getByText('Information Science and Engineering')).toBeInTheDocument();
+    expect(screen.getByText('2 branches')).toBeInTheDocument();
+    // ISE has no cutoff evidence at all -> "—" closing rank, Insufficient data pill.
+    expect(screen.getAllByText('—')).toHaveLength(1);
+  });
+
+  it('retains navigation and compare controls', () => {
+    render(<ResultCard {...common} examCode="KCET" />);
+    expect(screen.getByRole('link', { name: 'View college profile →' })).toHaveAttribute('href', '/colleges/college-1');
+    expect(screen.getByRole('checkbox', { name: 'Compare' })).toBeInTheDocument();
   });
 });

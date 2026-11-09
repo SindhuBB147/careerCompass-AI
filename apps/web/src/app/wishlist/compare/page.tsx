@@ -7,6 +7,7 @@ import { useUserAuth } from '../../../contexts/UserAuthContext';
 import { wishlistApi, type ComparedCollege } from '../../../lib/wishlist-api';
 import { PrintableReport } from '../../../components/financial/PrintableReport';
 import { downloadCsv } from '../../../lib/csv-export';
+import { collegeHref } from '../../../lib/college-href';
 
 function formatLakh(amount: number): string {
   return `₹${(amount / 100000).toFixed(2)} L`;
@@ -131,7 +132,7 @@ function WishlistCompareContent() {
                   {entries.map((e) => (
                     <th key={e.college.id || e.college._id} className="colleges-compare-college-head">
                       <img src={e.college.logo} alt="" className="colleges-compare-logo" />
-                      <Link href={`/colleges/${e.college.slug}`} className="colleges-compare-name">{e.college.name}</Link>
+                      <Link href={collegeHref(e.college)} className="colleges-compare-name">{e.college.name}</Link>
                       <span className="colleges-compare-location">{e.college.city}, {e.college.state}</span>
                       <button type="button" className="colleges-compare-remove financial-no-print" onClick={() => removeCollege(e.college.id || e.college._id)} aria-label={`Remove ${e.college.name} from comparison`}>
                         Remove

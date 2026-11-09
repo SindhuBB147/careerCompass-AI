@@ -188,4 +188,46 @@ describe('CollegeRepository', () => {
       expect(facets.disciplines.sort()).toEqual(['Engineering', 'Nursing']);
     });
   });
+
+  describe('audit fixes', () => {
+    it('matches names regardless of dots and spacing ("RV College" ~ "R.V. College")', async () => {
+      await collegeModel.create({ name: 'B.M.S. College of Engineering', slug: 'bmsce', state: 'Karnataka', city: 'Bengaluru' });
+      const { results } = await repo.search({ q: 'BMS College', page: 1, limit: 10 });
+      expect(results.map(r => r.name)).toContain('B.M.S. College of Engineering');
+    });
+
+    it('sorts colleges without a NIRF rank or fee last instead of first', async () => {
+      await collegeModel.create([
+        { name: 'Aaa Unranked College', slug: 'aaa', state: 'Karnataka', city: 'Mysuru' },
+        { name: 'Aab Zero Fee College', slug: 'aab', state: 'Karnataka', city: 'Mysuru', feeBreakdown: { totalAnnualFee: 0 } },
+      ]);
+      const nirf = await repo.search({ sortBy: 'nirf', page: 1, limit: 10 });
+      expect(nirf.results.map(r => r.accreditation?.nirfRank ?? null)).toEqual([89, 250, 400, null, null]);
+      const fees = await repo.search({ sortBy: 'fees', sortOrder: 'asc', page: 1, limit: 10 });
+      expect(fees.results.slice(0, 3).map(r => r.feeBreakdown?.totalAnnualFee)).toEqual([60000, 154000, 410000]);
+    });
+
+    it('treats an undisclosed (0) fee as outside any fee range', async () => {
+      await collegeModel.create({ name: 'Zero Fee College', slug: 'zero', state: 'Karnataka', city: 'Mysuru', feeBreakdown: { totalAnnualFee: 0 } });
+      const { results } = await repo.search({ maxFee: 100000, page: 1, limit: 10 });
+      expect(results.map(r => r.name)).toEqual(['Bangalore Medical College']);
+    });
+
+    it('sorts by best recorded placement package, using averagePackage when there is no median', async () => {
+      await collegeModel.updateOne({ slug: 'rvce' }, { $set: { placementSummary: [{ year: 2024, averagePackage: 12 }, { year: 2025, averagePackage: 15 }] } });
+      await collegeModel.updateOne({ slug: 'bmcri' }, { $set: { placementSummary: [{ year: 2025, medianPackage: 20 }] } });
+      const { results } = await repo.search({ sortBy: 'placement', page: 1, limit: 10 });
+      expect(results.map(r => r.slug)).toEqual(['bmcri', 'rvce', 'rr-nursing']);
+    });
+
+    it('finds colleges named inside a free-text question', async () => {
+      const hits = await repo.findMentionedInText('What was the closing rank for CSE at R.V College of Engineering for GM?');
+      expect(hits.map(h => h.slug)).toEqual(['rvce']);
+      expect(await repo.findMentionedInText('Which college is best for me?')).toEqual([]);
+    });
+
+    it('exists() returns null for a non-ObjectId instead of throwing a CastError', async () => {
+      await expect(repo.exists('not-an-id')).resolves.toBeNull();
+    });
+  });
 });

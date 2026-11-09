@@ -4,6 +4,7 @@ import React from 'react';
 import Link from 'next/link';
 import type { College } from '../../lib/colleges-api';
 import { collegeImageSrc, onCollegeImageError } from '../../lib/college-image';
+import { collegeHref } from '../../lib/college-href';
 
 // Deterministic, data-driven admission-difficulty label from each college's
 // best (lowest) course cutoff rank on file — NOT a personalized AI
@@ -36,7 +37,7 @@ export function CollegeCard({ college, isFavorite, onToggleFavorite, isComparing
   const latestPlacement = college.placementSummary?.[college.placementSummary.length - 1];
   const hasHostel = college.hostelInfo?.boysHostel || college.hostelInfo?.girlsHostel;
   const level = admissionLevel(college);
-  const href = `/colleges/${college.collegeId || college.slug}`;
+  const href = collegeHref(college);
 
   return (
     <div className="card-editorial colleges-card colleges-card--clickable" style={{ position: 'relative' }}>

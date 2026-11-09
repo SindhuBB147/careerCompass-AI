@@ -5,6 +5,10 @@ import type { RankedCollegeResult } from '../types';
 import styles from '../prediction.module.css';
 
 interface CollegeDetail {
+  // The College schema doesn't serialize the `.id` virtual (only `_id`); fall
+  // back the same ad-hoc way the rest of this codebase already does.
+  id?: string;
+  _id?: string;
   name: string;
   hostelInfo?: { amenities?: string[]; boysHostel?: boolean; girlsHostel?: boolean };
   placementSummary?: Array<{ year: number; highestPackage: number; medianPackage: number; averagePackage: number }>;
@@ -35,7 +39,10 @@ export function CompareDrawer({ selected, onClose, onRemove }: Props) {
     apiClient.post<{ colleges: CollegeDetail[] }>('/colleges/compare', { collegeIds })
       .then(data => {
         const map = new Map<string, CollegeDetail>();
-        for (const c of data.colleges) map.set(c.name, c);
+        for (const c of data.colleges) {
+          const id = c.id ?? c._id;
+          if (id) map.set(id, c);
+        }
         setDetails(map);
       })
       .catch(err => setError(err instanceof ApiError ? err.message : 'Could not load comparison details.'))
@@ -91,7 +98,7 @@ export function CompareDrawer({ selected, onClose, onRemove }: Props) {
                   { label: 'Average Package', get: (r: RankedCollegeResult) => r.placementAverage ? `${r.placementAverage} LPA` : '—' },
                   {
                     label: 'Highest Package', get: (r: RankedCollegeResult) => {
-                      const d = details.get(r.collegeName);
+                      const d = details.get(r.collegeId);
                       const latest = d?.placementSummary?.sort((a, b) => b.year - a.year)[0];
                       return latest ? `${latest.highestPackage} LPA` : '—';
                     },
@@ -107,7 +114,7 @@ export function CompareDrawer({ selected, onClose, onRemove }: Props) {
                   { label: 'Hostel', get: (r: RankedCollegeResult) => r.hostelAvailable ? 'Available' : 'Not Available' },
                   {
                     label: 'Facilities', get: (r: RankedCollegeResult) => {
-                      const d = details.get(r.collegeName);
+                      const d = details.get(r.collegeId);
                       const amenities = d?.hostelInfo?.amenities ?? [];
                       return amenities.length > 0 ? amenities.slice(0, 3).join(', ') : '—';
                     },

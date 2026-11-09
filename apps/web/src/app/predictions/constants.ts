@@ -83,9 +83,11 @@ export const NEET_COURSES = [
 
 export const NEET_CATEGORIES = ['GM', 'SC', 'ST', 'Cat-1', '2A', '2B', '3A', '3B', 'EWS'];
 
-export const NEET_SPECIAL_RESERVATIONS = [
-  'PwD', 'Defence / Ex-Defence', 'NCC', 'Sports', 'Rural', 'Kannada Medium', 'Kalyana Karnataka',
-];
+// Required by the backend to scope NEET cutoff comparisons to one counselling
+// pool (see predict-colleges.dto.ts / prediction-engine.service.ts). Only one
+// authority and quota pool have verified cutoff data imported so far.
+export const NEET_COUNSELLING_AUTHORITIES = [{ value: 'KEA', label: 'Karnataka Examinations Authority (KEA)' }];
+export const NEET_QUOTAS = [{ value: 'General pool – MBBS-GOVT row', label: 'General Pool – MBBS (Government)' }];
 
 export const COLLEGE_TYPES = ['Government', 'Private', 'Autonomous', 'Deemed'];
 

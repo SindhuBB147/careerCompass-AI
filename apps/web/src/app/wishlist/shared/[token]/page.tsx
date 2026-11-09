@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useParams } from 'next/navigation';
 import { wishlistApi } from '../../../../lib/wishlist-api';
 import type { College } from '../../../../lib/colleges-api';
+import { collegeHref } from '../../../../lib/college-href';
 
 const KIND_LABELS: Record<string, string> = {
   wishlist: 'Shared Wishlist', list: 'Shared College List', comparison: 'Shared Comparison',
@@ -81,7 +82,7 @@ export default function SharedWishlistPage() {
                       <strong className="colleges-card-stat-value colleges-card-stat-accent">{formatLakh(c.feeBreakdown?.totalAnnualFee ?? 0)}</strong>
                     </div>
                   </div>
-                  <Link href={`/colleges/${c.slug}`} className="btn-editorial-primary colleges-card-cta">View Details</Link>
+                  <Link href={collegeHref(c)} className="btn-editorial-primary colleges-card-cta">View Details</Link>
                 </div>
               </div>
             );

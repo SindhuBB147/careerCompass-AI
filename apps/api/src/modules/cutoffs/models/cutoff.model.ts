@@ -14,6 +14,8 @@ export class Cutoff {
   @Prop({ required: true }) year: number;
   @Prop({ required: true }) round: number;
   @Prop({ required: true }) category: string;
+  @Prop({ type: String, default: null }) counsellingAuthority?: string | null;
+  @Prop({ type: String, default: null }) quota?: string | null;
   @Prop() branch?: string;
   @Prop({ required: true }) closingRank: number;
   @Prop({ enum: ['official', 'manual_admin_entry', 'import'], default: 'official' }) source: string;
@@ -24,7 +26,7 @@ export class Cutoff {
 }
 
 export const CutoffSchema = SchemaFactory.createForClass(Cutoff);
-CutoffSchema.index({ collegeId: 1, courseId: 1, examCode: 1, category: 1, year: -1, round: 1 }, { unique: true });
+CutoffSchema.index({ collegeId: 1, courseId: 1, examCode: 1, counsellingAuthority: 1, quota: 1, category: 1, year: -1, round: 1 }, { unique: true, name: 'college_exam_authority_quota_category_history_unique' });
 CutoffSchema.index({ collegeId: 1, examCode: 1, year: -1 });
 CutoffSchema.index({ examCode: 1, year: 1, round: 1 });
 CutoffSchema.index({ category: 1 });
@@ -38,6 +40,8 @@ export class CutoffConflict {
   @Prop({ required: true }) year: number;
   @Prop({ required: true }) round: number;
   @Prop({ required: true }) category: string;
+  @Prop({ type: String, default: null }) counsellingAuthority?: string | null;
+  @Prop({ type: String, default: null }) quota?: string | null;
   @Prop({ required: true }) field: string;
   @Prop({ required: true }) existingValue: number;
   @Prop({ required: true }) incomingValue: number;

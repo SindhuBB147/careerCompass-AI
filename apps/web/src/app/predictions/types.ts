@@ -7,6 +7,8 @@ export interface RankedCollegeResult {
   collegeName: string;
   collegeImage?: string;
   nirfRank: number | null;
+  naacGrade?: string | null;
+  aicteApproved?: boolean | null;
   discipline: string;
   courseId: string;
   courseName: string;
@@ -95,6 +97,9 @@ export interface PredictCollegesRequest {
   examCode: ExamCode;
   rank: number;
   category?: string;
+  /** NEET-only counselling dimensions; required for NEET, exact-match against sourced cutoffs. */
+  counsellingAuthority?: string;
+  quota?: string;
   cutoffYear?: number;
   cutoffRound?: number;
   discipline?: string;

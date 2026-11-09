@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import Link from 'next/link';
 import type { BookmarkStatus, SavedCollegeView } from '../../lib/wishlist-api';
 import { collegeImageSrc, onCollegeImageError } from '../../lib/college-image';
+import { collegeHref } from '../../lib/college-href';
 
 const STATUS_OPTIONS: { value: BookmarkStatus; label: string }[] = [
   { value: 'dream', label: 'Dream' },
@@ -40,7 +41,7 @@ export function SavedCollegeCard({
   const latestPlacement = college.placementSummary?.[college.placementSummary.length - 1];
   const hasHostel = college.hostelInfo?.boysHostel || college.hostelInfo?.girlsHostel;
   const primaryCourse = college.courses?.[0];
-  const href = `/colleges/${college.slug}`;
+  const href = collegeHref(college);
 
   const submitNote = (e: React.FormEvent) => {
     e.preventDefault();

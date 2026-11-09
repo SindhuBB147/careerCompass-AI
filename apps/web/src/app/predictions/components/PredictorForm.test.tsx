@@ -61,11 +61,13 @@ describe('Prediction student form', () => {
     expect(onExamChange).toHaveBeenCalledWith('COMEDK');
   });
 
-  it('submits supported NEET course and category fields without engineering cutoff values', async () => {
+  it('submits supported NEET course and category fields, plus the required counselling authority and quota, without engineering cutoff values', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
     render(<PredictorForm onSubmit={onSubmit} />);
     await user.selectOptions(screen.getByLabelText('Examination'), 'NEET');
+    expect(screen.getByLabelText('Counselling authority')).toHaveValue('KEA');
+    expect(screen.getByLabelText('Quota')).toHaveValue('General pool – MBBS-GOVT row');
     await user.type(screen.getByLabelText('NEET All India Rank (AIR)'), '1500');
     await user.selectOptions(screen.getByLabelText('Category'), 'GM');
     await user.click(screen.getByRole('button', { name: /search and select branches/i }));
@@ -74,7 +76,27 @@ describe('Prediction student form', () => {
     fireEvent.submit(document.getElementById('prediction-student-form')!);
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
       examCode: 'NEET', rank: 1500, category: 'GM', courseSelections: ['MBBS'],
+      counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row',
     }));
     expect(onSubmit.mock.calls[0][0].cutoffYear).toBeUndefined();
+  });
+
+  it('limits KCET horizontal reservation to a single active choice, matching the backend', async () => {
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<PredictorForm onSubmit={onSubmit} />);
+    await user.click(screen.getByText('More Options'));
+    await user.click(screen.getByRole('button', { name: /rural quota/i }));
+    await user.click(screen.getByRole('button', { name: /kannada medium/i }));
+    expect(screen.getByRole('button', { name: /✓ Kannada Medium/i })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /✓ Rural Quota/i })).not.toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('KCET Rank'), '4500');
+    await user.selectOptions(screen.getByLabelText('Category'), 'GM');
+    await user.click(screen.getByRole('button', { name: /search and select branches/i }));
+    await user.type(screen.getByLabelText('Search branches'), 'Computer Science');
+    await user.click(screen.getByLabelText('Computer Science & Engineering (CSE)'));
+    fireEvent.submit(document.getElementById('prediction-student-form')!);
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({ horizontalReservations: ['Kannada Medium'] }));
   });
 });

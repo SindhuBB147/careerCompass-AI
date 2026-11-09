@@ -5,6 +5,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { collegesApi, type College } from '../../../lib/colleges-api';
 import { ReportDownloadButton } from '../../../components/ui/ReportDownloadButton';
+import { collegeHref } from '../../../lib/college-href';
 
 function formatLakh(amount: number): string {
   return `₹${(amount / 100000).toFixed(2)} L`;
@@ -127,7 +128,7 @@ function CompareCollegesContent() {
                 {colleges.map((c) => (
                   <th key={c.id || c._id} className="colleges-compare-college-head">
                     <img src={c.logo} alt="" className="colleges-compare-logo" />
-                    <Link href={`/colleges/${c.slug}`} className="colleges-compare-name">{c.name}</Link>
+                    <Link href={collegeHref(c)} className="colleges-compare-name">{c.name}</Link>
                     <span className="colleges-compare-location">{c.city}, {c.state}</span>
                     <button type="button" className="colleges-compare-remove" onClick={() => removeCollege(c.id || c._id)} aria-label={`Remove ${c.name} from comparison`}>
                       Remove

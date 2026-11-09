@@ -24,6 +24,9 @@ export class PredictCollegesDto {
 
   /** KCET/NEET reservation category, or source-defined COMEDK seat type. */
   @IsOptional() @IsString() category?: string;
+  /** NEET counselling dimensions; exact-match filters against sourced cutoffs. */
+  @IsOptional() @IsString() counsellingAuthority?: string;
+  @IsOptional() @IsString() quota?: string;
 
   /** Optional source-year and round filters for historical COMEDK cutoffs. */
   @IsOptional() @IsInt() @Min(2000) @Max(2100) cutoffYear?: number;

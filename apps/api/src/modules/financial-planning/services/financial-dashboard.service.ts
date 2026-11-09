@@ -173,7 +173,7 @@ export class FinancialDashboardService {
     return {
       totalInvestment: 0, tuitionAndFees: 0, livingCost: 0, scholarshipSavings: 0, netCost: 0,
       projectedPackageAnnual: 0, highestPackageAnnual: 0, placementPercentage: null,
-      paybackYears: 0, roiPercent: 0, durationYears: 0,
+      paybackYears: 0, roiPercent: 0, durationYears: 0, packageBasis: 'default',
     };
   }
 }

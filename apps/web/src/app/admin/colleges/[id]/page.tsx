@@ -314,7 +314,7 @@ function CollegeDetailContent() {
         <div className="card-editorial">
           <h3 className="font-serif" style={{ margin: '0 0 6px', fontSize: '16px' }}>Matching Scholarships</h3>
           <p style={{ fontSize: '12px', color: 'var(--text-muted)', margin: '0 0 14px' }}>
-            Scholarships aren't manually assigned per college — this list is computed from each scholarship's own eligibility rules (state and, when set, accepted exams) matched against this college.
+            Scholarships aren&apos;t manually assigned per college — this list is computed from each scholarship&apos;s own eligibility rules (state and, when set, accepted exams) matched against this college.
           </p>
           {scholarshipsLoading ? (
             <p className="admin-loading">Loading…</p>

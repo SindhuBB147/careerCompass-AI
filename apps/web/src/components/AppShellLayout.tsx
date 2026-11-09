@@ -107,8 +107,8 @@ export function AppShellLayout({ children }: { children: React.ReactNode }) {
       <main style={{ flex: 1 }}>{children}</main>
 
       {/* EDITORIAL 3-COLUMN FOOTER FOR PUBLIC USER SITE */}
-      <footer style={{ backgroundColor: 'var(--footer-bg)', borderTop: '1px solid var(--border-color)', padding: '80px 0 48px' }}>
-        <div className="container-editorial" style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 1fr', gap: '64px' }}>
+      <footer className="site-footer">
+        <div className="container-editorial site-footer-grid">
           <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
             <span className="font-serif" style={{ fontSize: '26px', fontWeight: 600 }}>CareerCompass AI</span>
             <p className="text-body" style={{ maxWidth: '420px', fontSize: '14px', color: 'var(--text-secondary)' }}>

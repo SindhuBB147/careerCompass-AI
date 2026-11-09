@@ -6,6 +6,7 @@ coverage/
 *.log
 .DS_Store
 .next/
+**/.next-dev/
 __pycache__/
 *.pyc
 .venv/
@@ -38,6 +39,10 @@ storage/
 **/.*-temp/
 **/.vitest-temp/
 **/.jest-mongoms-temp/
+**/.jest-cache*/
+**/*.jest-cache/
+**/node-compile-cache/
+**/mongoms-*.log
 
 # Local and operating-system files
 .DS_Store

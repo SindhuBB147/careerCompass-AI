@@ -16,6 +16,7 @@ import {
   confidenceFromDataPoints,
 } from '../utils/prediction-math.util';
 import { districtMatches } from '../utils/district-normalizer.util';
+import { assessNeetRank, matchesNeetDimensions } from '../utils/neet-assessment.util';
 
 
 
@@ -24,6 +25,8 @@ export interface RankedCollegeResult {
   collegeName: string;
   collegeImage?: string;
   nirfRank: number | null;
+  naacGrade?: string | null;
+  aicteApproved?: boolean | null;
   discipline: string;
   courseId: string;
   courseName: string;
@@ -48,7 +51,15 @@ export interface RankedCollegeResult {
   };
   dataStatus?: 'complete' | 'insufficient' | 'unavailable';
   evidenceStatus?: 'verified-cutoff' | 'unavailable';
-  historicalCutoffs: Array<{ year: number; round: number; phase?: number | string | null; category: string; openingRank?: number | null; closingRank: number; source?: string; sourceUrl?: string; sourceCollegeCode?: string; sourceBranchCode?: string }>;
+  historicalCutoffs: Array<{ year: number; round: number; roundLabel?: string; phase?: number | string | null; category: string; openingRank?: number | null; closingRank: number; source?: string; sourceUrl?: string; sourceCollegeCode?: string; sourceBranchCode?: string }>;
+  eligibilityStatus?: 'HISTORICALLY_ELIGIBLE' | 'HISTORICALLY_NOT_ELIGIBLE' | 'INSUFFICIENT_DATA';
+  portfolioClassification?: 'SAFE' | 'TARGET' | 'DREAM' | 'OUTSIDE_HISTORICAL_RANGE' | 'INSUFFICIENT_DATA';
+  rankMargin?: number | null;
+  counsellingAuthority?: string;
+  quota?: string;
+  explanation?: string;
+  dataAvailability?: { yearsAvailable: number[]; comparableRecords: boolean };
+  sourceFreshness?: string;
   branches?: Array<{
     courseId: string;
     courseName: string;
@@ -156,17 +167,30 @@ export class PredictionEngineService {
       examCode,
     );
 
+    // Bulk-fetch every verified cutoff for this exam/category once, instead of
+    // one getTrend() round trip (plus its own college-existence check) per
+    // matched college+course pair — the same single-query pattern already
+    // used by the KCET/COMEDK paths below.
+    const categoryCutoffRows = await this.cutoffService.findVerifiedCutoffs(examCode, { category: effectiveCategory });
+    const cutoffsByCollegeCourse = new Map<string, CutoffDocument[]>();
+    for (const row of categoryCutoffRows) {
+      const key = `${row.collegeId}|${row.courseId}`;
+      const bucket = cutoffsByCollegeCourse.get(key);
+      if (bucket) bucket.push(row); else cutoffsByCollegeCourse.set(key, [row]);
+    }
+
     const results: RankedCollegeResult[] = [];
     for (const { college, course } of matches) {
-      const trend = await this.cutoffService.getTrend(college.id, course.courseId, examCode, effectiveCategory);
+      const trend = cutoffsByCollegeCourse.get(`${college.id}|${course.courseId}`) ?? [];
       // The repository already queries this category exactly. Keep this guard
       // at the prediction boundary too, so a stale or faulty repository cannot
       // leak another reservation's rank evidence into the recommendation.
       const categoryTrend = trend.filter((row: any) =>
         String(row.category).toUpperCase() === effectiveCategory.toUpperCase() &&
+        matchesNeetDimensions(row, { category: effectiveCategory, counsellingAuthority: dto.counsellingAuthority!, quota: dto.quota! }) &&
         (dto.cutoffYear === undefined || row.year === dto.cutoffYear) &&
         (dto.cutoffRound === undefined || row.round === dto.cutoffRound));
-      const historicalCutoffs = categoryTrend.map((t: any) => ({ year: t.year, round: t.round, category: t.category, closingRank: t.closingRank, source: t.source }));
+      const historicalCutoffs = categoryTrend.map((t: any) => ({ year: t.year, round: t.round, roundLabel: t.metadata?.sourceRoundLabel, category: t.category, closingRank: t.closingRank, source: t.source, sourceUrl: t.metadata?.sourceUrl }));
       // NEET does not expose a selected counselling round in this form. For
       // rank-fit context, compare the latest verified round in each year so
       // multiple rounds in one year are not treated as independent evidence.
@@ -186,6 +210,7 @@ export class PredictionEngineService {
       const confidence = confidenceFromDataPoints(historicalYearCount);
 
       const mostRecent = [...latestRoundPerYear].sort((a: any, b: any) => b.year - a.year)[0];
+      const assessment = assessNeetRank(dto.rank, mostRecent?.closingRank);
       const latestPlacement = [...(college.placementSummary ?? [])].sort((a: any, b: any) => b.year - a.year)[0];
 
       results.push({
@@ -193,6 +218,8 @@ export class PredictionEngineService {
         collegeName: college.name,
         collegeImage: college.bannerImage,
         nirfRank: college.accreditation?.nirfRank ?? null,
+        naacGrade: college.accreditation?.naac ?? null,
+        aicteApproved: college.aicteApproved ?? null,
         discipline: course.discipline || 'Engineering',
         courseId: course.courseId,
         courseName: course.name,
@@ -215,6 +242,14 @@ export class PredictionEngineService {
         },
         dataStatus: historicalYearCount === 0 ? 'unavailable' : historicalYearCount < 2 ? 'insufficient' : 'complete',
         evidenceStatus: historicalCutoffs.length ? 'verified-cutoff' : 'unavailable',
+        ...assessment,
+        counsellingAuthority: dto.counsellingAuthority,
+        quota: dto.quota,
+        explanation: !mostRecent ? 'No historical cutoff matches the selected course, category, counselling authority and quota.'
+          : dto.rank <= mostRecent.closingRank ? `Rank ${dto.rank} is within the ${mostRecent.year} closing-rank threshold of ${mostRecent.closingRank} for the matching category, authority and quota.`
+            : `Rank ${dto.rank} is beyond the ${mostRecent.year} closing-rank threshold of ${mostRecent.closingRank} for the matching category, authority and quota. This is a historical comparison, not an admission guarantee.`,
+        dataAvailability: { yearsAvailable: [...new Set(categoryTrend.map((row: any) => row.year))].sort((a: number, b: number) => a - b), comparableRecords: categoryTrend.length > 0 },
+        sourceFreshness: mostRecent ? `Historical ${mostRecent.year} record from ${mostRecent.metadata?.sourceFile ?? 'source file unavailable'}` : 'No matching source record',
         historicalCutoffs,
       });
     }
@@ -326,7 +361,9 @@ export class PredictionEngineService {
         }));
       results.push({
         collegeId: college.id, collegeName: college.name, collegeImage: college.bannerImage,
-        nirfRank: college.accreditation?.nirfRank ?? null, discipline, courseId: row.courseId, courseName: name,
+        nirfRank: college.accreditation?.nirfRank ?? null,
+        naacGrade: college.accreditation?.naac ?? null, aicteApproved: college.aicteApproved ?? null,
+        discipline, courseId: row.courseId, courseName: name,
         probabilityPercent: null, probabilityLevel: rankFit ? 'Historical rank fit' : 'Outside historical closing rank',
         previousYearCutoff: row.closingRank, expectedClosingRank: null,
         feePerYear: college.feeBreakdown?.totalAnnualFee ?? null,
@@ -465,6 +502,8 @@ export class PredictionEngineService {
         collegeName: college.name,
         collegeImage: college.bannerImage,
         nirfRank: college.accreditation?.nirfRank ?? null,
+        naacGrade: college.accreditation?.naac ?? null,
+        aicteApproved: college.aicteApproved ?? null,
         discipline: 'Engineering',
         courseId,
         courseName,
@@ -620,6 +659,10 @@ export class PredictionEngineService {
       if (dto.cutoffRound === undefined || dto.cutoffYear === undefined) throw new DomainException('VALIDATION_ERROR', 'Select both a cutoff year and counselling round for COMEDK.', HttpStatus.BAD_REQUEST);
     }
 
+    if (dto.examCode === 'NEET' && (!dto.counsellingAuthority?.trim() || !dto.quota?.trim())) {
+      throw new DomainException('VALIDATION_ERROR', 'Select the counselling authority and quota for NEET so cutoffs are compared only within the same counselling pool.', HttpStatus.BAD_REQUEST);
+    }
+
     if (dto.examCode === 'KCET') {
       if (dto.cutoffRound === undefined || dto.cutoffYear === undefined) throw new DomainException('VALIDATION_ERROR', 'Select both a cutoff year and counselling round for KCET.', HttpStatus.BAD_REQUEST);
       if (!dto.discipline) {
@@ -688,6 +731,8 @@ export class PredictionEngineService {
         collegeName: college.name,
         collegeImage: college.bannerImage,
         nirfRank: college.accreditation?.nirfRank ?? null,
+        naacGrade: college.accreditation?.naac ?? null,
+        aicteApproved: college.aicteApproved ?? null,
         discipline: course.discipline || 'Engineering',
         courseId: course.courseId,
         courseName: course.name,

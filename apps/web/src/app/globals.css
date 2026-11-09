@@ -231,113 +231,6 @@ h1, h2, h3, h4, h5, h6, .font-serif {
   30% { opacity: 1; transform: translateY(-3px); }
 }
 
-/* — Sticky/glass header, reusing .site-header's exact blur idiom — */
-.chat-header {
-  position: sticky; top: 84px; z-index: 20;
-  display: flex; align-items: center; justify-content: space-between; gap: 16px;
-  padding: 12px 18px; margin-bottom: 8px;
-  background-color: var(--card-bg, #ffffff);
-  backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--border-color); border-radius: 16px;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.03);
-}
-.chat-header-identity { display: flex; align-items: center; gap: 12px; min-width: 0; }
-.chat-avatar-mark {
-  width: 38px; height: 38px; border-radius: 12px; flex-shrink: 0;
-  background: var(--accent-blue);
-  display: flex; align-items: center; justify-content: center; color: #FFF;
-}
-.chat-header-text { display: flex; flex-direction: column; gap: 2px; overflow: hidden; }
-.chat-header-title { font-size: 15px; font-weight: 700; color: var(--text-primary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.chat-header-status { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); white-space: nowrap; }
-.chat-status-dot { width: 7px; height: 7px; border-radius: 50%; background: #2E8B57; flex-shrink: 0; }
-.chat-header-actions { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
-
-/* — Message bubbles: fills the previously-dead .chat-message-bubble classname — */
-.chat-message-bubble {
-  max-width: 78%; padding: 20px 24px; border-radius: 20px;
-  animation: chat-bubble-in 0.25s cubic-bezier(0.16, 1, 0.3, 1);
-}
-.chat-message-bubble[data-role='user'] { background-color: var(--text-primary); color: #FFFFFF; }
-.chat-message-bubble[data-role='assistant'] { background-color: var(--card-bg, #ffffff); border: 1px solid var(--border-color); color: var(--text-primary); }
-
-/* Counselor bubbles use fixed high-contrast colors in both theme modes. */
-.counsellor-page .chat-message-user,
-.counsellor-page .chat-message-assistant {
-  color: #fff;
-  max-width: min(85%, 760px);
-  overflow-wrap: anywhere;
-}
-.counsellor-page .chat-message-user { background: #2563eb; border: 1px solid #2563eb; }
-.counsellor-page .chat-message-assistant { background: #252a32; border: 1px solid #414956; }
-.counsellor-page .chat-message-user .chat-markdown,
-.counsellor-page .chat-message-assistant .chat-markdown { color: #fff !important; }
-.counsellor-page .chat-message-assistant .chat-confidence-badge { color: #fff; }
-.counsellor-page .chat-message-assistant .chat-message-actions { border-color: #414956; }
-.counsellor-page .chat-message-assistant .chat-action-btn { color: #d1d5db; }
-.counsellor-page .chat-message-assistant .chat-action-btn:hover,
-.counsellor-page .chat-message-assistant .chat-action-btn:focus-visible { color: #fff; background: #3a424e; border-color: #778293; }
-.counsellor-page .chat-message-assistant .chat-action-btn[aria-disabled='true'] { color: #a0a8b4; }
-.counsellor-page .chat-message-assistant button,
-.counsellor-page .chat-message-assistant a { color: #b9d2ff; }
-.counsellor-page .chat-message-assistant button.btn-editorial-secondary {
-  color: #fff !important; border-color: #667085 !important;
-}
-.counsellor-page .chat-message-assistant button.btn-editorial-secondary:hover {
-  color: #fff !important; border-color: #9ca3af !important; background: #3a424e !important;
-}
-.counsellor-page .chat-message-assistant button.badge-editorial {
-  color: #fff !important; background: #353c47 !important; border-color: #596373 !important;
-}
-.counsellor-page .chat-message-assistant button.badge-editorial:hover { background: #414b59 !important; }
-.counsellor-page .chat-message-assistant [style*='--text-muted'] { color: #d1d5db !important; }
-.counsellor-page .chat-typing-dot { background: #d1d5db; }
-.counsellor-page .chat-input-shell {
-  background: #fff;
-  border-color: #9ca3af !important;
-}
-.counsellor-page .chat-input-shell:focus-within {
-  border-color: #2563eb !important;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.2);
-}
-.counsellor-page .chat-input-textarea {
-  color: #111827 !important;
-  caret-color: #2563eb;
-}
-.counsellor-page .chat-input-textarea::placeholder { color: #6b7280; opacity: 1; }
-.counsellor-page .chat-input-textarea::selection { color: #111827; background: #bfdbfe; }
-.counsellor-page .chat-send-button {
-  background: #2563eb !important;
-  color: #fff !important;
-  transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
-}
-.counsellor-page .chat-send-button:hover:not(:disabled) { background: #1d4ed8 !important; }
-.counsellor-page .chat-send-button:focus-visible { outline: 3px solid #93c5fd; outline-offset: 2px; }
-.counsellor-page .chat-send-button:disabled {
-  background: #d1d5db !important;
-  color: #4b5563 !important;
-  opacity: 1 !important;
-  cursor: not-allowed;
-  box-shadow: none;
-}
-.counsellor-page .chat-input-shell:has(.chat-input-textarea:disabled) { background: #f3f4f6; }
-.counsellor-page .chat-suggestion-card {
-  min-height: 98px;
-  border-color: #9ca3af !important;
-}
-.counsellor-page .chat-suggestion-card:hover,
-.counsellor-page .chat-suggestion-card:focus-visible {
-  border-color: #2563eb !important;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16) !important;
-}
-.counsellor-page .chat-suggestion-card > span:last-child { color: #595959 !important; }
-.counsellor-page .chat-suggestion-icon { color: #1d4ed8 !important; }
-.counsellor-page { --text-muted: #595959; --text-secondary: #4b5563; }
-@media (max-width: 640px) {
-  .counsellor-page .chat-message-user,
-  .counsellor-page .chat-message-assistant { max-width: calc(100% - 44px); padding: 14px 16px !important; }
-}
-
 /* — Confidence badge: replaces the bubble's old hardcoded hex dict with
    the same success/warning/danger tones .admin-status-* already uses — */
 .chat-confidence-badge {
@@ -348,30 +241,19 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 .chat-confidence-badge[data-level='medium'] { color: #9A6B00; border-color: #9A6B00; background: rgba(154,107,0,0.08); }
 .chat-confidence-badge[data-level='low'] { color: #B4232E; border-color: #B4232E; background: rgba(180,35,46,0.08); }
 
+/* — AI Counsellor shared bits (typing dots, welcome, result cards). The page's
+   layout and theme live in app/counsellor/counsellor.css. — */
 /* — Typing indicator — */
 .chat-typing { display: flex; align-items: center; gap: 4px; padding: 4px 0; }
 .chat-typing-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--text-muted); animation: chat-typing-dot 1.2s ease infinite; }
 .chat-typing-dot:nth-child(2) { animation-delay: 0.15s; }
 .chat-typing-dot:nth-child(3) { animation-delay: 0.3s; }
 
-/* — Message action row — */
-.chat-message-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--border-color); }
-.chat-action-btn {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  width: 30px; height: 30px; padding: 0; border-radius: 8px; border: 1px solid transparent;
-  background: none; color: var(--text-muted); cursor: pointer; transition: all 0.2s ease;
-}
-.chat-action-btn:hover { border-color: var(--border-color); color: var(--text-primary); background: var(--bg-surface); }
-.chat-action-btn[data-active='true'] { color: var(--accent-blue); border-color: var(--accent-blue); }
-.chat-action-btn[aria-disabled='true'] { opacity: 0.4; cursor: default; }
-.chat-action-btn[aria-disabled='true']:hover { border-color: transparent; color: var(--text-muted); background: none; }
-
 /* — Welcome screen — */
 .chat-welcome { padding: 40px 16px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .chat-welcome-mark { width: 60px; height: 60px; border-radius: 16px; background: var(--accent-blue); display: flex; align-items: center; justify-content: center; color: #FFF; margin-bottom: 8px; box-shadow: 0 4px 14px rgba(45, 110, 163, 0.25); }
 .chat-suggestion-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 14px; width: 100%; max-width: 720px; margin-top: 24px; text-align: left; }
 .chat-suggestion-card:hover { transform: translateY(-2px); border-color: var(--accent-blue) !important; box-shadow: 0 6px 16px rgba(0, 0, 0, 0.05); }
-.chat-suggestion-emoji { font-size: 20px; flex-shrink: 0; }
 
 /* — Structured result cards (College/Scholarship live cards + lighter citation cards) — */
 .chat-result-card { padding: 0 !important; overflow: hidden; margin-top: 12px; max-width: 360px; }
@@ -379,131 +261,6 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 .chat-result-card-skeleton { height: 180px; width: 100%; max-width: 360px; margin-top: 12px; border-radius: 24px; background: linear-gradient(90deg, #F1F1F1 25%, #F6F6F6 37%, #F1F1F1 63%); background-size: 400% 100%; animation: colleges-shimmer 1.4s ease infinite; }
 .chat-citation-card { display: flex; flex-direction: column; gap: 4px; padding: 12px 14px !important; margin-top: 10px; }
 .chat-citation-eyebrow { display: flex; align-items: center; gap: 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--accent-blue); }
-
-/* — Sidebar: search, groups, rows — */
-.chat-sidebar-group-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted); padding: 10px 4px 4px; }
-.chat-session-row { display: flex; align-items: center; gap: 4px; padding: 8px 10px; border-radius: 12px; background: transparent; border: 1px solid transparent; }
-.chat-session-row[data-active='true'] { background-color: var(--bg-surface); border-color: var(--border-color); }
-.chat-session-row:hover { background-color: var(--bg-surface); }
-.chat-session-title-btn { flex: 1; min-width: 0; text-align: left; background: none; border: none; cursor: pointer; font-size: 13px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 4px 0; }
-.chat-session-icon-btn { flex-shrink: 0; width: 24px; height: 24px; display: flex; align-items: center; justify-content: center; border-radius: 6px; background: none; border: none; color: var(--text-muted); cursor: pointer; }
-.chat-session-icon-btn:hover { color: var(--text-primary); background: var(--bg-main); }
-.chat-session-icon-btn[aria-pressed='true'] { color: var(--accent-blue); }
-.chat-session-rename-input { flex: 1; font-size: 13px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--accent-blue); background: var(--bg-surface); color: var(--text-primary); outline: none; }
-
-/* — AI COUNSELLOR — responsive layout: off-canvas sidebar drawer, mirroring
-   the admin portal's mechanics (position:fixed + translateX + backdrop)
-   under new chat-* names rather than reusing .admin-sidebar directly. — */
-.chat-hamburger, .chat-sidebar-backdrop { display: none; }
-@media (max-width: 900px) {
-  .counsellor-layout { position: relative; }
-  .chat-sidebar {
-    position: fixed; z-index: 70; left: 0; top: 0; bottom: 0; width: 280px !important;
-    max-height: none !important; transform: translateX(-100%);
-    box-shadow: 8px 0 24px rgba(0,0,0,0.2); transition: transform 0.2s ease;
-    background: var(--bg-surface); padding: 20px; overflow-y: auto;
-  }
-  .chat-sidebar[data-mobile-open='true'] { transform: translateX(0); }
-  .chat-hamburger {
-    display: flex; align-items: center; justify-content: center;
-    width: 36px; height: 36px; border-radius: 10px; border: 1px solid var(--border-color);
-    background: var(--bg-main); color: var(--text-primary); cursor: pointer; flex-shrink: 0;
-  }
-  .chat-sidebar-backdrop[data-visible='true'] {
-    display: block; position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 65;
-  }
-}
-@media (max-width: 640px) {
-  .chat-header { padding: 10px 12px; gap: 8px; }
-  .chat-header-identity { gap: 8px; }
-  .chat-header-status-detail { display: none; }
-  .chat-header-new-chat-label { display: none; }
-  .chat-header-actions button.btn-editorial-secondary { padding: 8px 10px; }
-}
-
-/* — Accessibility: focus-visible, scoped to this page, matching the
-   .colleges-page/.admin-shell idiom (confirmed absent here before) — */
-.counsellor-page a:focus-visible,
-.counsellor-page button:focus-visible,
-.counsellor-page input:focus-visible,
-.counsellor-page textarea:focus-visible {
-  outline: 2px solid var(--accent-blue); outline-offset: 2px;
-}
-
-/* — SVG rendering & flex-shrink protection — */
-.counsellor-page svg {
-  flex-shrink: 0;
-}
-
-/* AI COUNSELLOR — page-scoped dark mode. The public app has no global
-   theme system; dark mode is opted into locally for this page via
-   prefers-color-scheme, without touching the shared :root variables used
-   everywhere else. (The admin portal is a separate always-dark dashboard
-   shell and doesn't need this — see app/admin/layout.tsx.) */
-@media (prefers-color-scheme: dark) {
-  .counsellor-page {
-    --bg-main: #15181C;
-    --bg-surface: #1D2126;
-    --bg-card: #1D2126;
-    --text-primary: #F2F2F0;
-    --text-secondary: #C7C7C5;
-    --text-muted: #93938F;
-    --border: #2C3036;
-    --border-color: #2C3036;
-    /* Redefining the variables above only changes what descendants
-       resolve — it doesn't repaint this element itself (its background
-       still comes from <body>, which isn't inside .counsellor-page).
-       Paint it explicitly so page background and text color actually match. */
-    background-color: var(--bg-main);
-  }
-  .counsellor-page .btn-editorial-primary,
-  .counsellor-page .btn-primary {
-    background-color: #F2F2F0 !important;
-    color: #15181C !important;
-  }
-  .counsellor-page .btn-editorial-primary:hover,
-  .counsellor-page .btn-primary:hover {
-    background-color: var(--accent-blue) !important;
-    color: #FFFFFF !important;
-  }
-  .counsellor-page .chat-action-btn {
-    color: var(--text-secondary);
-  }
-  .counsellor-page .chat-action-btn:hover {
-    background: var(--bg-surface);
-    color: var(--text-primary);
-    border-color: var(--border-color);
-  }
-  .counsellor-page .chat-action-btn[data-active='true'] {
-    color: #5B9BD5;
-    border-color: #5B9BD5;
-    background: rgba(91, 155, 213, 0.15);
-  }
-  .counsellor-page .chat-session-icon-btn {
-    color: var(--text-secondary);
-  }
-  .counsellor-page .chat-session-icon-btn:hover {
-    color: var(--text-primary);
-    background: var(--bg-surface);
-  }
-  .counsellor-page .chat-inline-code,
-  .counsellor-page .chat-code-block {
-    background-color: rgba(255, 255, 255, 0.08);
-  }
-  .counsellor-page .chat-header { background-color: rgba(21, 24, 28, 0.88); }
-  .counsellor-page .chat-message-user { background-color: #2563eb; color: #fff; }
-  .counsellor-page .chat-message-assistant { background-color: #252a32; color: #fff; }
-  .counsellor-page .chat-input-shell { background: #252a32; border-color: #6b7280 !important; }
-  .counsellor-page .chat-input-shell:focus-within { border-color: #60a5fa !important; box-shadow: 0 0 0 3px rgba(96, 165, 250, 0.24); }
-  .counsellor-page .chat-input-textarea { color: #fff !important; caret-color: #93c5fd; }
-  .counsellor-page .chat-input-textarea::placeholder { color: #a1a1aa; }
-  .counsellor-page .chat-input-textarea::selection { color: #fff; background: #1d4ed8; }
-  .counsellor-page .chat-input-shell:has(.chat-input-textarea:disabled) { background: #252a32; }
-  .counsellor-page .chat-suggestion-card > span:last-child { color: #d1d5db !important; }
-  .counsellor-page .chat-suggestion-icon { color: #93c5fd !important; }
-  .counsellor-page .chat-result-card-skeleton { background: linear-gradient(90deg, #22262B 25%, #2A2E33 37%, #22262B 63%); background-size: 400% 100%; }
-  .counsellor-page .chat-sidebar { box-shadow: 8px 0 24px rgba(0,0,0,0.5); }
-}
 
 /* ══════════════════════════════════════════════════════════════════════════
    COLLEGES MODULE — scoped, additive styling layered on the existing
@@ -764,7 +521,6 @@ h1, h2, h3, h4, h5, h6, .font-serif {
   transform: translateY(-3px) scale(1.01) !important;
   box-shadow: 0 20px 40px rgba(0, 0, 0, 0.09) !important;
 }
-
 
 /* — Badges — */
 .colleges-badge { padding: 4px 10px; border-radius: 20px; font-size: 11px; font-weight: 600; }
@@ -1258,6 +1014,45 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 .site-header-bar {
   height: 84px; display: flex; align-items: center; justify-content: space-between; gap: 16px;
 }
+/* — Home page two-column sections: side by side on desktop, stacked at
+   tablet/phone widths (they used to stay 1fr/1fr with 80px gaps at every
+   width, squeezing each column to ~130px on a phone and pushing the contact
+   form past the screen edge). — */
+.home-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 80px;
+}
+.home-split--tight { gap: 48px; }
+@media (max-width: 900px) {
+  .home-split,
+  .home-split--tight { grid-template-columns: minmax(0, 1fr); gap: 40px; }
+}
+
+/* — Public site footer: 3 columns on desktop; brand row + 2 link columns on
+   tablet; one stacked column on phones (it used to keep 2fr/1fr/1fr + 64px
+   gaps at every width, which pushed phone layouts ~115px wider than the screen). — */
+.site-footer {
+  background-color: var(--footer-bg);
+  border-top: 1px solid var(--border-color);
+  padding: 80px 0 48px;
+}
+.site-footer-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 64px;
+}
+.site-footer-grid > * { min-width: 0; overflow-wrap: anywhere; }
+@media (max-width: 900px) {
+  .site-footer { padding: 56px 0 40px; }
+  .site-footer-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 40px 32px; }
+  .site-footer-grid > :first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 520px) {
+  .site-footer { padding: 44px 0 32px; }
+  .site-footer-grid { grid-template-columns: minmax(0, 1fr); gap: 32px; }
+}
+
 /* Tighter side padding than .container-editorial's 80px — the header needs
    every pixel it can get to fit the logo, 6 nav links, and the auth cluster
    on one line at ordinary laptop widths (1280/1366px). */
@@ -1387,8 +1182,10 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 
 /* The nav links stay inline in the header at ordinary desktop/laptop
    widths (that's the point of a header nav) — this only collapses into the
-   hamburger for genuinely narrow tablet/mobile viewports. */
-@media (max-width: 860px) {
+   hamburger below the width where logo + 6 links + auth buttons actually
+   fit on one line (~1060px). At 861–1080px the links used to overflow
+   underneath the Login / Admin Portal buttons. */
+@media (max-width: 1080px) {
   .site-nav { display: none; }
   .site-header-actions .site-desktop-auth-btn { display: none; }
   .site-menu-toggle { display: flex; }
@@ -1408,7 +1205,7 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 @media (max-width: 640px) {
   .site-header-bar { height: 68px; }
   .site-logo-text { font-size: 20px; }
-  .chat-header { top: 68px; }
+  
 }
 
 /* Focus visibility */
@@ -1464,6 +1261,7 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 .auth-divider::before, .auth-divider::after { content: ''; flex: 1; height: 1px; background: var(--border-color); }
 
 .oauth-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.oauth-grid > :only-child { grid-column: 1 / -1; }
 .oauth-btn {
   display: flex; align-items: center; justify-content: center; gap: 10px;
   padding: 12px 14px; border-radius: 12px; border: 1px solid var(--border-color);
@@ -1853,6 +1651,13 @@ h1, h2, h3, h4, h5, h6, .font-serif {
 }
 .roadmap-timeline-dot[data-complete='true'] { background: #2E8B57; border-color: #2E8B57; color: #fff; }
 .roadmap-timeline-line { flex: 1; width: 2px; background: var(--border-color); margin-top: 4px; }
+/* Let the hero halves shrink with the screen instead of their content's min width */
+.roadmap-hero .hero-left,
+.roadmap-hero .hero-right { min-width: 0; }
+@media (max-width: 520px) {
+  .roadmap-timeline-phase { gap: 12px; }
+  .roadmap-timeline-dot { width: 30px; height: 30px; font-size: 13px; }
+}
 
 /* Kanban */
 .roadmap-kanban-board { display: grid; grid-template-columns: repeat(3, minmax(240px, 1fr)); gap: 16px; overflow-x: auto; }

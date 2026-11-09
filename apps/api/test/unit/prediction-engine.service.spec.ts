@@ -119,17 +119,24 @@ describe('PredictionEngineService', () => {
         courses: [makeCourse({ courseId: 'MBBS', name: 'MBBS', degreeType: 'MBBS', discipline: 'Medicine', examsAccepted: ['NEET'] })],
       });
       collegeRepo.findByExamAndDiscipline.mockResolvedValue([neetCollege]);
-      cutoffService.getTrend.mockResolvedValue([
-        { year: 2023, round: 1, category: 'GM', closingRank: 2000 },
-        { year: 2024, round: 1, category: 'GM', closingRank: 1800 },
+      cutoffService.findVerifiedCutoffs.mockResolvedValue([
+        { collegeId: 'col-1', courseId: 'MBBS', year: 2023, round: 1, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', closingRank: 2000 },
+        { collegeId: 'col-1', courseId: 'MBBS', year: 2024, round: 1, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', closingRank: 1800 },
       ]);
       const result = await engine.predictColleges({
-        examCode: 'NEET', rank: 1500, category: 'GM', courseSelections: ['MBBS'],
+        examCode: 'NEET', rank: 1500, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', courseSelections: ['MBBS'],
         sortBy: 'nirf', page: 1, limit: 20,
       });
       expect(collegeRepo.findByExamAndDiscipline).toHaveBeenCalledWith('NEET');
+      // A single bulk query per request, not one getTrend() round trip per matched college+course.
+      expect(cutoffService.findVerifiedCutoffs).toHaveBeenCalledWith('NEET', { category: 'GM' });
+      expect(cutoffService.getTrend).not.toHaveBeenCalled();
       expect(result.results).toHaveLength(1);
-      expect(result.results[0]).toMatchObject({ collegeId: 'col-1', courseId: 'MBBS', courseName: 'MBBS' });
+      expect(result.results[0]).toMatchObject({
+        collegeId: 'col-1', courseId: 'MBBS', courseName: 'MBBS',
+        eligibilityStatus: 'HISTORICALLY_ELIGIBLE', portfolioClassification: 'TARGET', rankMargin: 300,
+        dataAvailability: { yearsAvailable: [2023, 2024], comparableRecords: true },
+      });
     });
 
     it('applies optional NEET cutoff year and counselling round to branch evidence', async () => {
@@ -137,15 +144,15 @@ describe('PredictionEngineService', () => {
         courses: [makeCourse({ courseId: 'MBBS', name: 'MBBS', degreeType: 'MBBS', discipline: 'Medicine', examsAccepted: ['NEET'] })],
       });
       collegeRepo.findByExamAndDiscipline.mockResolvedValue([neetCollege]);
-      cutoffService.getTrend.mockResolvedValue([
-        { year: 2023, round: 1, category: 'GM', openingRank: 500, closingRank: 2000 },
-        { year: 2024, round: 1, category: 'GM', openingRank: 450, closingRank: 1800 },
-        { year: 2023, round: 2, category: 'GM', openingRank: 300, closingRank: 1000 },
-        { year: 2023, round: 1, category: 'SC', openingRank: 1000, closingRank: 5000 },
+      cutoffService.findVerifiedCutoffs.mockResolvedValue([
+        { collegeId: 'col-1', courseId: 'MBBS', year: 2023, round: 1, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', openingRank: 500, closingRank: 2000 },
+        { collegeId: 'col-1', courseId: 'MBBS', year: 2024, round: 1, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', openingRank: 450, closingRank: 1800 },
+        { collegeId: 'col-1', courseId: 'MBBS', year: 2023, round: 2, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', openingRank: 300, closingRank: 1000 },
+        { collegeId: 'col-1', courseId: 'MBBS', year: 2023, round: 1, category: 'SC', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', openingRank: 1000, closingRank: 5000 },
       ]);
 
       const result = await engine.predictColleges({
-        examCode: 'NEET', rank: 1500, category: 'GM', courseSelections: ['MBBS'],
+        examCode: 'NEET', rank: 1500, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', courseSelections: ['MBBS'],
         cutoffYear: 2023, cutoffRound: 1, sortBy: 'rank_fit', page: 1, limit: 20,
       });
 
@@ -162,9 +169,8 @@ describe('PredictionEngineService', () => {
       });
       collegeRepo.findByExamAndDiscipline.mockResolvedValue([neetCollege]);
       cutoffService.countVerifiedCutoffs.mockResolvedValue(0);
-      cutoffService.getTrend.mockResolvedValue([]);
       const result = await engine.predictColleges({
-        examCode: 'NEET', rank: 1500, category: 'GM', courseSelections: ['MBBS'],
+        examCode: 'NEET', rank: 1500, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', courseSelections: ['MBBS'],
         filters: { district: 'Mysuru' }, sortBy: 'nirf', page: 1, limit: 20,
       });
       expect(result.results).toHaveLength(1);

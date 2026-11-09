@@ -29,8 +29,11 @@ export function MilestoneCard({ milestone: m, onUpdate, compact }: Props) {
       data-status={m.status}
       style={{ padding: compact ? '18px' : '24px', display: 'flex', flexDirection: 'column', gap: '12px' }}
     >
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px' }}>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: 1 }}>
+      {/* On narrow cards the status pill wraps onto its own line above the text
+          (wrap-reverse) instead of squeezing the title into a thin column.
+          wrap-reverse flips the cross axis, so 'flex-end' keeps items top-aligned. */}
+      <div style={{ display: 'flex', flexWrap: 'wrap-reverse', justifyContent: 'space-between', alignItems: 'flex-end', gap: '12px' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }}>
           <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
             <span className="badge-editorial">{CATEGORY_ICONS[m.category]} {CATEGORY_LABELS[m.category]}</span>
             <span className="badge-editorial" style={{ background: 'transparent', border: '1px solid var(--border-color)' }}>{DIFFICULTY_LABELS[m.difficulty]}</span>
@@ -41,7 +44,7 @@ export function MilestoneCard({ milestone: m, onUpdate, compact }: Props) {
         </div>
         <span
           className="roadmap-status-pill"
-          style={{ color: STATUS_COLORS[m.status], borderColor: STATUS_COLORS[m.status] }}
+          style={{ color: STATUS_COLORS[m.status], borderColor: STATUS_COLORS[m.status], marginLeft: 'auto' }}
         >
           {STATUS_LABELS[m.status]}
         </span>

@@ -60,7 +60,7 @@ export default function Home() {
       {/* ========================================================================= */}
       <section className="section-padding">
         <div className="container-editorial">
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '80px', alignItems: 'center' }}>
+          <div className="home-split" style={{ alignItems: 'center' }}>
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
               <span style={{ fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.15em', color: 'var(--accent-blue)', fontWeight: 600 }}>
@@ -99,7 +99,7 @@ export default function Home() {
       {/* ========================================================================= */}
       <section className="section-padding" style={{ backgroundColor: 'var(--bg-surface)', borderTop: '1px solid var(--border-color)', borderBottom: '1px solid var(--border-color)' }}>
         <div className="container-editorial">
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '80px', alignItems: 'center' }}>
+          <div className="home-split" style={{ alignItems: 'center' }}>
             
             <div style={{
               borderRadius: '24px',
@@ -148,7 +148,7 @@ export default function Home() {
             </h2>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '40px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: '40px' }}>
             
             <div className="card-editorial" style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
               <span style={{ fontSize: '14px', color: 'var(--accent-blue)', fontWeight: 600 }}>01 / Predictor</span>
@@ -266,7 +266,7 @@ export default function Home() {
             </h2>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '48px' }}>
+          <div className="home-split home-split--tight">
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
               <div style={{
@@ -363,7 +363,7 @@ export default function Home() {
       {/* ========================================================================= */}
       <section className="section-padding" style={{ backgroundColor: 'var(--bg-surface)', borderTop: '1px solid var(--border-color)' }}>
         <div className="container-editorial">
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '80px', alignItems: 'flex-start' }}>
+          <div className="home-split" style={{ alignItems: 'flex-start' }}>
             
             <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
               <span style={{ fontSize: '13px', textTransform: 'uppercase', letterSpacing: '0.15em', color: 'var(--accent-blue)', fontWeight: 600 }}>

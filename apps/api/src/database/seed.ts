@@ -2,6 +2,9 @@
  * Run with: npx ts-node src/database/seed.ts
  * Seeds the local dev database with the four supported exams and
  * a representative set of Karnataka engineering colleges.
+ *
+ * DESTRUCTIVE: replaces exams, colleges, cutoffs and scholarships. It refuses
+ * to run against a database that already has colleges unless SEED_FORCE=true.
  */
 import fs from 'fs';
 import path from 'path';
@@ -14928,9 +14931,49 @@ const SAMPLE_CUTOFFS = [
   { collegeId: '', courseId: 'PES-CSE', examCode: 'JEE', year: 2023, round: 1, category: 'GM', closingRank: 9800, source: 'official' },
 ];
 
+// Same shape as scripts/lib/college-slug.js and the existing records:
+// "SDM College of Engineering & Technology" -> "sdm-college-of-engineering-and-technology".
+function slugifyCollegeName(name: string): string {
+  return name
+    .toLowerCase()
+    .replace(/&/g, ' and ')
+    .replace(/['’.]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
+// The raw collection.insertMany below bypasses Mongoose validation, so the
+// schema's required `slug` must be guaranteed here — colleges without one
+// render links to /colleges/undefined.
+function withSlugs(colleges: any[]): any[] {
+  const taken = new Set(colleges.map(c => c.slug).filter(Boolean));
+  return colleges.map(c => {
+    if (c.slug) return c;
+    let slug = slugifyCollegeName(c.name ?? '');
+    if (!slug || taken.has(slug)) slug = `${String(c.collegeId ?? '').toLowerCase()}-${slug}`.replace(/^-+/, '');
+    taken.add(slug);
+    return { ...c, slug };
+  });
+}
+
 async function seed() {
   await mongoose.connect(MONGO_URI);
   console.log('Connected to', MONGO_URI);
+
+  // This script REPLACES exams, colleges, cutoffs and scholarships
+  // (deleteMany + insertMany). Refuse to do that to a database that already
+  // holds colleges — e.g. one with imported official KCET/COMEDK cutoffs —
+  // unless explicitly forced.
+  const existingColleges = await mongoose.connection.collection('colleges').countDocuments();
+  if (existingColleges > 0 && process.env.SEED_FORCE !== 'true') {
+    console.error(
+      `Refusing to seed: ${MONGO_URI} already has ${existingColleges} colleges, and seeding deletes all ` +
+      'exams, colleges, cutoffs and scholarships before re-inserting fixtures. ' +
+      'Point MONGO_URI at an empty database, or re-run with SEED_FORCE=true to replace the data.',
+    );
+    await mongoose.disconnect();
+    process.exit(1);
+  }
 
   // Seed exams
   const examsColl = mongoose.connection.collection('exams');
@@ -14941,7 +14984,7 @@ async function seed() {
   // Seed colleges
   const collegesColl = mongoose.connection.collection('colleges');
   await collegesColl.deleteMany({});
-  const insertedColleges = await collegesColl.insertMany(withResearchedImages(COLLEGES));
+  const insertedColleges = await collegesColl.insertMany(withSlugs(withResearchedImages(COLLEGES)));
   console.log(`Seeded ${COLLEGES.length} colleges`);
 
   // Seed cutoffs (link to first college for RVCE cutoffs)

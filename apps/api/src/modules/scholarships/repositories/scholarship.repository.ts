@@ -49,7 +49,24 @@ export class ScholarshipRepository {
       isActive: true,
       applicationDeadline: { $gt: new Date() },
     };
-    if (filters.category) query['eligibility.categories'] = filters.category;
+    const category = filters.category?.trim();
+    if (category && /^(gm|general)$/i.test(category)) {
+      // Profiles use "GM" (KCET wording) or "General"; scholarship records
+      // use either — treat them as the same open category.
+      query['eligibility.categories'] = { $in: ['General', 'GM'] };
+    } else if (category) {
+      query['eligibility.categories'] = category;
+    } else {
+      // Category unknown (profile incomplete): only schemes open to the
+      // general category or unrestricted ones. Previously no filter was
+      // applied, so SC/ST/OBC-only schemes were "matched" for everyone and
+      // inflated the Financial Planner's scholarship savings.
+      query.$or = [
+        { 'eligibility.categories': { $in: ['General', 'GM'] } },
+        { 'eligibility.categories': { $size: 0 } },
+        { 'eligibility.categories': { $exists: false } },
+      ];
+    }
     if (filters.state) query['eligibility.states'] = filters.state;
     if (filters.examCodes.length > 0) query['eligibility.exams'] = { $in: filters.examCodes };
     return this.model.find(query).sort({ applicationDeadline: 1 }).exec();

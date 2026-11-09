@@ -6,6 +6,7 @@ import { LocationPreferences } from './LocationPreferences';
 import {
   EXAM_OPTIONS, ExamCode, KCET_DISCIPLINES, KCET_ENGINEERING_COURSES, KCET_CATEGORIES,
   KCET_HORIZONTAL_RESERVATIONS, COMEDK_COURSES, COMEDK_SEAT_TYPES, NEET_COURSES, NEET_CATEGORIES,
+  NEET_COUNSELLING_AUTHORITIES, NEET_QUOTAS,
 } from '../constants';
 import type { PredictCollegesRequest, PredictorFilters } from '../types';
 import styles from '../prediction.module.css';
@@ -30,6 +31,8 @@ export function PredictorForm({ onSubmit, onExamChange, locationFilters = {}, on
   const [cutoffYear, setCutoffYear] = useState(2023);
   const [kcetRound, setKcetRound] = useState(3);
   const [formError, setFormError] = useState<string | null>(null);
+  // The "select a course" error used to stay on screen after a course was picked.
+  const visibleFormError = formError === 'Select at least one preferred course.' && courseSelections.length > 0 ? null : formError;
   const [examChangeNotice, setExamChangeNotice] = useState('');
 
   const handleExamChange = (next: ExamCode) => {
@@ -79,10 +82,18 @@ export function PredictorForm({ onSubmit, onExamChange, locationFilters = {}, on
       discipline: examCode === 'KCET' ? discipline : undefined,
       courseSelections: examCode === 'KCET' && discipline !== 'Engineering' ? undefined : courseSelections,
       horizontalReservations: horizontalReservations.length > 0 ? horizontalReservations : undefined,
+      counsellingAuthority: examCode === 'NEET' ? NEET_COUNSELLING_AUTHORITIES[0].value : undefined,
+      quota: examCode === 'NEET' ? NEET_QUOTAS[0].value : undefined,
       cutoffYear: examCode === 'COMEDK' ? 2024 : examCode === 'KCET' ? cutoffYear : undefined,
       cutoffRound: examCode === 'COMEDK' ? cutoffRound : examCode === 'KCET' ? kcetRound : undefined,
     });
   };
+
+  // The backend accepts at most one KCET horizontal reservation, so this
+  // enforces single-select through the shared multi-select chip control
+  // (MultiSelectChips.toggle appends the newly clicked option last, or
+  // empties the array when the sole active chip is clicked again).
+  const handleHorizontalReservationChange = (next: string[]) => setHorizontalReservations(next.slice(-1));
 
   return (
     <form id="prediction-student-form" onSubmit={handleSubmit} className={`card-editorial ${styles.studentForm}`} style={{ padding: '16px' }}>
@@ -171,22 +182,36 @@ export function PredictorForm({ onSubmit, onExamChange, locationFilters = {}, on
               <select aria-label="Counselling round" value={kcetRound} onChange={event => setKcetRound(Number(event.target.value))} className="input-editorial">{[1, 2, 3].map(round => <option key={round} value={round}>Round {round}</option>)}</select>
             </div>
             <p className={styles.fieldFull} style={{ color: 'var(--text-muted)', fontSize: '11px', margin: 0 }}>Verified KEA records; category and round matched exactly.</p>
-          </div> : <p className={styles.cutoffNote}>NEET predictions use the available historical course and category evidence.</p>}
+          </div> : <div className={styles.formGrid}>
+            <div className={styles.field}>
+              <label htmlFor="prediction-neet-authority" style={{ display: 'block', fontSize: '12px', marginBottom: '4px', fontWeight: 600 }}>Counselling authority</label>
+              <select id="prediction-neet-authority" aria-label="Counselling authority" value={NEET_COUNSELLING_AUTHORITIES[0].value} disabled className="input-editorial">
+                <option value={NEET_COUNSELLING_AUTHORITIES[0].value}>{NEET_COUNSELLING_AUTHORITIES[0].label}</option>
+              </select>
+            </div>
+            <div className={styles.field}>
+              <label htmlFor="prediction-neet-quota" style={{ display: 'block', fontSize: '12px', marginBottom: '4px', fontWeight: 600 }}>Quota</label>
+              <select id="prediction-neet-quota" aria-label="Quota" value={NEET_QUOTAS[0].value} disabled className="input-editorial">
+                <option value={NEET_QUOTAS[0].value}>{NEET_QUOTAS[0].label}</option>
+              </select>
+            </div>
+            <p className={styles.fieldFull} style={{ margin: 0, color: 'var(--text-muted)', fontSize: '12px' }}>Cutoffs are compared only within this counselling authority and quota pool, so results stay apples-to-apples.</p>
+          </div>}
         </div>
 
         <details className={styles.fieldFull} open={horizontalReservations.length > 0}>
           <summary style={{ cursor: 'pointer', fontSize: '13px', fontWeight: 600, borderTop: '1px solid var(--border-color)', paddingTop: '8px' }}>More Options</summary>
           <div style={{ marginTop: '10px', display: 'grid', gap: '14px' }}>
             {examCode === 'KCET' && <div>
-              <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px', fontWeight: 600 }}>Horizontal reservation <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional)</span></label>
-              <MultiSelectChips options={KCET_HORIZONTAL_RESERVATIONS} selected={horizontalReservations} onChange={setHorizontalReservations} maxHeight="100px" />
+              <label style={{ display: 'block', fontSize: '12px', marginBottom: '4px', fontWeight: 600 }}>Horizontal reservation <span style={{ color: 'var(--text-muted)', fontWeight: 400 }}>(optional, choose one)</span></label>
+              <MultiSelectChips options={KCET_HORIZONTAL_RESERVATIONS} selected={horizontalReservations} onChange={handleHorizontalReservationChange} maxHeight="100px" />
             </div>}
             <LocationPreferences filters={locationFilters} onChange={onLocationFiltersChange} />
           </div>
         </details>
 
         {examChangeNotice && <div role="status" className={styles.fieldFull} style={{ color: 'var(--text-muted)', fontSize: '12px' }}>{examChangeNotice}</div>}
-        {formError && <div role="alert" className={styles.fieldFull} style={{ color: '#B3261E', fontSize: '13px' }}>{formError}</div>}
+        {visibleFormError && <div role="alert" className={styles.fieldFull} style={{ color: '#B3261E', fontSize: '13px' }}>{visibleFormError}</div>}
       </div>
     </form>
   );

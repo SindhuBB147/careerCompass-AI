@@ -9,6 +9,19 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/**
+ * Name matcher that ignores punctuation and spacing between characters, so
+ * "RV College", "rv college" and "R.V. College" all match the stored name
+ * "R.V. College of Engineering" (and "BMS" matches "B.M.S."). Only letters
+ * and digits from the query are kept; between each one we allow any run of
+ * spaces, dots, apostrophes, ampersands or hyphens.
+ */
+export function buildLooseNameRegExp(query: string): RegExp | null {
+  const chars = query.toLowerCase().replace(/[^a-z0-9]/g, '').split('');
+  if (chars.length < 2) return null;
+  return new RegExp(chars.map(escapeRegExp).join("[\\s.'’&-]*"), 'i');
+}
+
 /** Lowercase, drop dots/apostrophes ("R.V." -> "rv"), '&' -> "and", collapse everything else to single spaces. */
 export function normalizeForMention(value: string): string {
   return value
@@ -66,9 +79,11 @@ export class CollegeRepository {
     const query = f.q?.trim();
     if (query) {
       const term = new RegExp(escapeRegExp(query), 'i');
+      const looseName = buildLooseNameRegExp(query);
       q.$or = [
         { name: term },
         { aliasNames: term },
+        ...(looseName ? [{ name: looseName }, { aliasNames: looseName }] : []),
         { city: term },
         { district: term },
         { state: term },
@@ -104,11 +119,13 @@ export class CollegeRepository {
     }
     if (f.examCode) q['courses.examsAccepted'] = f.examCode.toUpperCase();
     if (f.minFee !== undefined || f.maxFee !== undefined) {
-      q['feeBreakdown.totalAnnualFee'] = {};
+      // totalAnnualFee 0 means "not disclosed" (the card renders it that
+      // way), so a fee-range filter must not treat those colleges as free.
+      q['feeBreakdown.totalAnnualFee'] = { $gt: 0 };
       if (f.minFee !== undefined) q['feeBreakdown.totalAnnualFee'].$gte = f.minFee;
       if (f.maxFee !== undefined) q['feeBreakdown.totalAnnualFee'].$lte = f.maxFee;
     }
-    if (f.maxNirf !== undefined) q['accreditation.nirfRank'] = { $lte: f.maxNirf };
+    if (f.maxNirf !== undefined) q['accreditation.nirfRank'] = { $gt: 0, $lte: f.maxNirf };
     if (f.naac) q['accreditation.naac'] = { $regex: new RegExp(`^${escapeRegExp(f.naac)}$`, 'i') };
     if (f.nbaOnly) q['accreditation.nbaCourses.0'] = { $exists: true };
     if (f.aicteApproved !== undefined) q.aicteApproved = f.aicteApproved;
@@ -117,19 +134,78 @@ export class CollegeRepository {
         { $or: [{ 'hostelInfo.boysHostel': true }, { 'hostelInfo.girlsHostel': true }] },
       ]);
     }
-    const sort: Record<string, 1 | -1> = {};
     const order = f.sortOrder === 'desc' ? -1 : 1;
-    if (f.sortBy === 'nirf') sort['accreditation.nirfRank'] = 1;
-    else if (f.sortBy === 'fees') sort['feeBreakdown.totalAnnualFee'] = order;
-    else if (f.sortBy === 'placement') sort['placementSummary.0.medianPackage'] = -1;
-    else if (f.sortBy === 'rating') sort.rating = -1;
-    else sort.name = 1;
     const skip = (f.page - 1) * f.limit;
+
+    // Sorts on sparse numeric fields go through a computed key so colleges
+    // *without* the value always sort last. Plain find().sort() got this
+    // wrong: MongoDB orders missing/null first ascending, so "Best NIRF
+    // Rank" (the default) filled page 1 with unranked colleges and buried
+    // RVCE, PES, MSRIT…; "Lowest fee" listed undisclosed (0) fees first; and
+    // "Highest placement" sorted on medianPackage, which almost no record
+    // has (the data uses averagePackage), so it was effectively unsorted.
+    const sortKey = this.buildSortKey(f.sortBy, order);
+    if (sortKey) {
+      const [page, totalResults] = await Promise.all([
+        this.model.aggregate<{ _id: Types.ObjectId }>([
+          { $match: q },
+          { $addFields: { __sortValue: sortKey.value } },
+          {
+            $addFields: {
+              __missingSortKey: { $cond: [{ $and: [{ $isNumber: '$__sortValue' }, { $gt: ['$__sortValue', 0] }] }, 0, 1] },
+            },
+          },
+          { $sort: { __missingSortKey: 1, __sortValue: sortKey.direction, name: 1, _id: 1 } },
+          { $skip: skip },
+          { $limit: f.limit },
+          { $project: { _id: 1 } },
+        ]).exec(),
+        this.model.countDocuments(q).exec(),
+      ]);
+      const ids = page.map(p => p._id);
+      const docs = await this.model.find({ _id: { $in: ids } }).exec();
+      const byId = new Map(docs.map(d => [String(d._id), d]));
+      const results = ids.map(id => byId.get(String(id))).filter((d): d is NonNullable<typeof d> => !!d);
+      return { results, totalResults };
+    }
+
+    const sort: Record<string, 1 | -1> = {};
+    if (f.sortBy === 'rating') sort.rating = -1;
+    // Stable tiebreakers — without them, ties page non-deterministically
+    // and rows can repeat or go missing between pages.
+    sort.name = 1;
+    sort._id = 1;
     const [results, totalResults] = await Promise.all([
       this.model.find(q).sort(sort).skip(skip).limit(f.limit).exec(),
       this.model.countDocuments(q).exec(),
     ]);
     return { results, totalResults };
+  }
+
+  /** Aggregation expression + direction for sorts whose field can be absent. */
+  private buildSortKey(
+    sortBy: CollegeSearchFilters['sortBy'],
+    order: 1 | -1,
+  ): { value: unknown; direction: 1 | -1 } | null {
+    if (sortBy === 'nirf') return { value: '$accreditation.nirfRank', direction: 1 };
+    if (sortBy === 'fees') return { value: '$feeBreakdown.totalAnnualFee', direction: order };
+    if (sortBy === 'placement') {
+      // Best package across the recorded placement years, preferring the
+      // median where a record has one and the average otherwise.
+      return {
+        value: {
+          $max: {
+            $map: {
+              input: { $ifNull: ['$placementSummary', []] },
+              as: 'p',
+              in: { $ifNull: ['$$p.medianPackage', '$$p.averagePackage'] },
+            },
+          },
+        },
+        direction: -1,
+      };
+    }
+    return null;
   }
 
   async getFacets(examCode?: string): Promise<CollegeFacets> {
@@ -277,6 +353,11 @@ export class CollegeRepository {
   }
 
   exists(id: string) {
+    // Cutoff rows are keyed by the college's ObjectId string, so only a
+    // well-formed ObjectId can match. Anything else (a slug, a typo'd link)
+    // is simply "not found" — querying _id with it would throw a CastError
+    // and surface as a 500.
+    if (!/^[0-9a-fA-F]{24}$/.test(id)) return Promise.resolve(null);
     return this.model.exists({ _id: id });
   }
 

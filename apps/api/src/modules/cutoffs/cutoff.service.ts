@@ -108,11 +108,14 @@ export class CutoffService implements OnModuleInit {
   }
 
   // ── Cutoff Trend (Legacy method for Predictor & Counsellor integration) ──────
-  async getTrend(collegeId: string, courseId: string, examCode: string, category: string): Promise<CutoffDocument[]> {
+  async getTrend(collegeId: string, courseId: string, examCode: string, category: string, dimensions: { counsellingAuthority?: string; quota?: string } = {}): Promise<CutoffDocument[]> {
     if (!(await this.collegeRepo.exists(collegeId))) {
       throw new DomainException('NOT_FOUND', `College "${collegeId}" not found.`, HttpStatus.NOT_FOUND);
     }
-    return this.cutoffModel.find({ collegeId, courseId, examCode: examCode.toUpperCase(), category, status: 'verified' }).sort({ year: 1, round: 1 }).exec();
+    const filter: Record<string, any> = { collegeId, courseId, examCode: examCode.toUpperCase(), category, status: 'verified' };
+    if (dimensions.counsellingAuthority) filter.counsellingAuthority = dimensions.counsellingAuthority;
+    if (dimensions.quota) filter.quota = dimensions.quota;
+    return this.cutoffModel.find(filter).sort({ year: 1, round: 1 }).exec();
   }
 
   async countVerifiedCutoffs(examCode: string): Promise<number> {
@@ -164,7 +167,9 @@ export class CutoffService implements OnModuleInit {
     if (query.branch) filter.branch = query.branch;
 
     if (query.search) {
-      const searchRegex = new RegExp(query.search.trim(), 'i');
+      // Escape: `search` comes straight from a public query string — an
+      // unescaped "(" used to throw (500) and crafted input could backtrack.
+      const searchRegex = new RegExp(query.search.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i');
       filter.$or = [
         { courseId: searchRegex },
         { courseName: searchRegex },
@@ -431,7 +436,7 @@ export class CutoffService implements OnModuleInit {
       };
       try {
         const { examCode, collegeId, collegeName, courseId, courseName } = await this.resolveRow(row);
-        const key = { collegeId, courseId, examCode, year: Number(row.year), round: Number(row.round), category: row.category };
+        const key = { collegeId, courseId, examCode, year: Number(row.year), round: Number(row.round), category: row.category, ...(row.counsellingAuthority ? { counsellingAuthority: row.counsellingAuthority } : {}), ...(row.quota ? { quota: row.quota } : {}) };
         const existing = await this.cutoffModel.findOne(key).exec();
 
         if (existing?.status === 'archived') {
@@ -492,6 +497,8 @@ export class CutoffService implements OnModuleInit {
           year: Number(row.year),
           round: Number(row.round),
           category: row.category,
+          ...(row.counsellingAuthority ? { counsellingAuthority: row.counsellingAuthority } : {}),
+          ...(row.quota ? { quota: row.quota } : {}),
         };
 
         const existing = await this.cutoffModel.findOne(key).exec();
@@ -509,6 +516,7 @@ export class CutoffService implements OnModuleInit {
             source,
             verifiedBy: adminId,
             status: source === 'import' ? 'imported' : 'verified',
+            metadata: this.sourceMetadata(row),
             lastUpdated: new Date(),
           });
           affectedCutoffIds.push(created._id.toString());
@@ -519,6 +527,7 @@ export class CutoffService implements OnModuleInit {
             courseName: row.courseName || courseName || existing.courseName,
             branch: row.branch || existing.branch,
             closingRank: Number(row.closingRank),
+            metadata: this.sourceMetadata(row),
             source,
             verifiedBy: adminId,
             lastUpdated: new Date(),
@@ -575,6 +584,19 @@ export class CutoffService implements OnModuleInit {
     }
 
     return report;
+  }
+
+  private sourceMetadata(row: BulkRowDto): Record<string, unknown> {
+    return Object.fromEntries(Object.entries({
+      sourceUrl: row.sourceUrl,
+      sourceSheet: row.sourceSheet,
+      sourceRow: row.sourceRow,
+      sourceRoundLabel: row.sourceRoundLabel,
+      sourceAuthority: row.sourceAuthority,
+      rankType: row.rankType,
+      scopeNote: row.scopeNote,
+      sourceFile: row.sourceFile,
+    }).filter(([, value]) => value !== undefined));
   }
 
   async listImports() {

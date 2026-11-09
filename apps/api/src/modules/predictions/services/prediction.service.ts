@@ -35,6 +35,8 @@ export interface RoiResult {
   paybackYears: number;
   roiPercent: number;
   durationYears: number;
+  /** Which recorded figure projectedPackageAnnual came from; 'default' = no placement data, 5 LPA assumed. */
+  packageBasis: 'median' | 'average' | 'default';
 }
 
 export interface PlacementResult {
@@ -197,8 +199,11 @@ export class PredictionService {
    */
   async getRoi(userId: string, collegeId: string, courseId: string): Promise<RoiResult> {
     const cached = await this.model.findOne({ userId, collegeId, courseId, examCode: 'ROI' }).exec();
-    if (cached?.roiEstimate && cached.expiresAt && cached.expiresAt > new Date()) {
-      return cached.roiEstimate as unknown as RoiResult;
+    // Entries cached before `packageBasis` existed were computed with the
+    // median-only salary bug (a silent 5 LPA default) — recompute those.
+    const cachedRoi = cached?.roiEstimate as unknown as RoiResult | undefined;
+    if (cachedRoi?.packageBasis && cached?.expiresAt && cached.expiresAt > new Date()) {
+      return cachedRoi;
     }
 
     const college = await this.collegeRepo.findById(collegeId);
@@ -225,8 +230,13 @@ export class PredictionService {
     const netCost = Math.max(0, totalInvestment - scholarshipSavings);
 
     const latestPlacement = [...college.placementSummary].sort((a: any, b: any) => b.year - a.year)[0];
-    // placementSummary packages are stored in LPA — convert to rupees.
-    const projectedPackageAnnual = (latestPlacement?.medianPackage ?? 5) * 100000;
+    // placementSummary packages are stored in LPA — convert to rupees. Most
+    // records carry averagePackage rather than medianPackage; reading only
+    // the median made nearly every ROI silently fall back to 5 LPA
+    // (e.g. RVCE: 5 LPA instead of its recorded 15.24 LPA average).
+    const packageBasis: RoiResult['packageBasis'] = latestPlacement?.medianPackage != null ? 'median'
+      : latestPlacement?.averagePackage != null ? 'average' : 'default';
+    const projectedPackageAnnual = (latestPlacement?.medianPackage ?? latestPlacement?.averagePackage ?? 5) * 100000;
     const highestPackageAnnual = (latestPlacement?.highestPackage ?? projectedPackageAnnual / 100000) * 100000;
     const placementPercentage = latestPlacement?.placementPercentage ?? null;
 
@@ -255,6 +265,7 @@ export class PredictionService {
       paybackYears,
       roiPercent,
       durationYears,
+      packageBasis,
     };
 
     await this.model.findOneAndUpdate(
@@ -276,12 +287,19 @@ export class PredictionService {
       return { placementPercentRange: [0, 0], packageRange: [0, 0] };
     }
 
-    const percents = placements.map((p: any) => p.placementPercentage);
-    const packages = placements.map((p: any) => p.medianPackage);
+    // Only real numbers — a year missing placementPercentage/medianPackage
+    // used to turn Math.min/max into NaN (serialised as null).
+    const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+    const percents = placements.map((p: any) => p.placementPercentage).filter(isNum);
+    const packages = placements.map((p: any) => p.medianPackage ?? p.averagePackage).filter(isNum);
+    const highest = placements.map((p: any) => p.highestPackage).filter(isNum);
 
     return {
-      placementPercentRange: [Math.min(...percents), Math.max(...percents)],
-      packageRange: [Math.min(...packages), Math.max(...packages) * 2], // Upper bound: assume top placement is ~2x median
+      placementPercentRange: percents.length ? [Math.min(...percents), Math.max(...percents)] : [0, 0],
+      // Upper bound: the recorded highest package when available, else ~2x the typical package.
+      packageRange: packages.length
+        ? [Math.min(...packages), highest.length ? Math.max(...highest) : Math.max(...packages) * 2]
+        : [0, 0],
     };
   }
 

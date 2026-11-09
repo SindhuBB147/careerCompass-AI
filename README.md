@@ -4,24 +4,43 @@ AI-driven college admissions and career guidance platform for Karnataka entrance
 
 ## Quick Start
 
+Three services: **web** (Next.js, :3001) → **api** (NestJS, :3000, MongoDB) → **ai-service** (FastAPI, :8000, Postgres + pgvector).
+
 ```bash
-# Start MongoDB + Redis
-docker-compose up -d mongodb redis
+# 0. Databases — either Docker…
+docker compose up -d mongodb postgres redis      # postgres = pgvector, host port 5434
+# …or Homebrew (macOS): MongoDB + Postgres 17 (pgvector is built for @17/@18, not @15)
+brew services start mongodb-community
+LC_ALL=en_US.UTF-8 /opt/homebrew/opt/postgresql@17/bin/pg_ctl -D /opt/homebrew/var/postgresql@17 -o "-p 5434" -l /opt/homebrew/var/log/postgresql@17.log start
 
-# Install API dependencies
-cd apps/api && npm install
+# 1. Install JS dependencies (npm workspaces) and build shared packages
+npm install
+npm run build:packages
 
-# Configure environment
-cp .env.example .env  # then fill in JWT secrets
+# 2. Environment — copy each example and fill in secrets
+cp apps/api/.env.example apps/api/.env
+cp apps/web/.env.example apps/web/.env
+cp apps/ai-service/.env.example apps/ai-service/.env
+# AI_SERVICE_INTERNAL_TOKEN must be identical in apps/api/.env and apps/ai-service/.env
 
-# Seed development data
-npx ts-node src/database/seed.ts
+# 3. Seed an EMPTY database (refuses to run on one that already has colleges —
+#    it replaces exams/colleges/cutoffs/scholarships; SEED_FORCE=true overrides)
+(cd apps/api && npx ts-node src/database/seed.ts)
 
-# Start the API server
-npm run start:dev
+# 4. AI service virtualenv (first time)
+(cd apps/ai-service && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt)
+
+# 5. Run (three terminals)
+(cd apps/ai-service && .venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000)
+(cd apps/api && npm run start:dev)
+(cd apps/web && npm run dev)
 ```
 
-The API runs at `http://localhost:3000/api/v1`
+Open `http://localhost:3001`. The API is at `http://localhost:3000/api/v1`, health at `/api/v1/health`.
+
+**AI Counsellor LLM.** Set one provider key in `apps/ai-service/.env` (`OPENAI_API_KEY`, `GEMINI_API_KEY` + `GEMINI_MODEL`, Azure, or `USE_OLLAMA=true`). Without a reachable LLM the counsellor answers in degraded mode: rule-based guidance plus the verified cutoff records the API looked up for the question (never estimated). An admin can switch the live provider under *Admin → AI Configuration*.
+
+**Tests.** `cd apps/api && npm test` (in-memory MongoDB) · `cd apps/web && npm test` · `cd apps/ai-service && DATABASE_URL=postgresql://<user>@localhost:5434/career_compass_rag_test .venv/bin/python -m pytest` — always point the AI tests at a `_test` database: they truncate tables.
 
 ## Project Structure
 
