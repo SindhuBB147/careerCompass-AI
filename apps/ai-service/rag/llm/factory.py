@@ -59,6 +59,8 @@ def instantiate_llm_provider(provider: str, settings: Settings) -> LLMProvider:
         return GeminiProvider(
             api_key=settings.gemini_api_key,
             model=settings.gemini_model,
+            fallback_models=getattr(settings, "gemini_fallback_models", None),
+            classifier_models=getattr(settings, "gemini_classifier_models", None),
             timeout_seconds=getattr(settings, "llm_timeout_seconds", 60.0),
         )
     if provider == "ollama":

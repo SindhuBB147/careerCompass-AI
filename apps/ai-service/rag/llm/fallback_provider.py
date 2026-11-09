@@ -57,7 +57,12 @@ class FallbackTemplateProvider(LLMProvider):
         attachments: Optional[Sequence[Tuple[str, str, str]]] = None,
         tool_answer: Optional[str] = None,
         tool_sources: Optional[Sequence[str]] = None,
+        documents: Optional[Sequence[Tuple[str, str, str]]] = None,
     ):
+        # (tag, title, content) knowledge-base chunks retrieved for this
+        # question; quoted when no specific guidance applies, so degraded
+        # answers still differ by question instead of repeating one template.
+        self.documents = list(documents or [])[:2]
         self.tool_answer = (tool_answer or "").strip()
         self.tool_sources = list(tool_sources or [])
         self.verified_records = list(verified_records or [])[: self.MAX_RECORDS]
@@ -83,10 +88,21 @@ class FallbackTemplateProvider(LLMProvider):
             cite = " ".join(f"[{tag}]" for tag in self.tool_sources)
             text = self.tool_answer + (f"\n\nSource: CareerCompass verified records {cite}" if cite else "")
             return LlmResult(text=text, model="fallback-template", provider=self.name, degraded=True)
+        relevant_docs = self._relevant_documents(user_query)
+        if (not guidance or guidance.startswith("For a college or admission comparison")) and relevant_docs:
+            excerpts = "\n\n".join(
+                f"**{title}** [{tag}]\n> " + content.strip()[:600].replace("\n", "\n> ") for tag, title, content in relevant_docs
+            )
+            return LlmResult(
+                text=("The AI counsellor model is temporarily unavailable, so I can't write a full answer right now. "
+                      "Here is what CareerCompass's knowledge base says that is relevant to your question:\n\n" + excerpts +
+                      "\n\nPlease ask again in a little while for a complete, personalised answer."),
+                model="fallback-template", provider=self.name, degraded=True,
+            )
         if not guidance:
             guidance = (
-                "I can help with entrance exams, counselling, engineering branches, and career preparation. "
-                "What specific exam, branches, or career goal are you asking about?"
+                "The AI counsellor model is temporarily unavailable, and I don't have a prepared answer for this question. "
+                "Please try again in a little while, or ask about a specific exam, branch, college or career goal."
             )
         if self.verified_records and self._needs_verified_data(user_query):
             lines = "\n".join(f"- **{title}** [{tag}]: {content}" for tag, title, content in self.verified_records)
@@ -109,6 +125,16 @@ class FallbackTemplateProvider(LLMProvider):
                 "the Predictions page or the current official bulletin."
             )
         return LlmResult(text=guidance + data_note, model="fallback-template", provider=self.name, degraded=True)
+
+    def _relevant_documents(self, query: str) -> List[Tuple[str, str, str]]:
+        """Only passages that share real words with the question — vector
+        search always returns its nearest chunks, even when none is about the
+        question, and quoting those would be misleading."""
+        terms = [t for t in self._query_terms(query) if t not in {"college", "colleges", "engineering", "students", "student"}]
+        if not terms:
+            return []
+        need = 1 if len(terms) <= 2 else 2
+        return [d for d in self.documents if sum(1 for t in terms if t in (d[1] + " " + d[2]).lower()) >= need]
 
     # ── Student attachments ──────────────────────────────────────────────────
 

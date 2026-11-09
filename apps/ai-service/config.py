@@ -48,7 +48,13 @@ class Settings:
         )
 
         self.gemini_api_key = os.getenv("GEMINI_API_KEY") or None
-        self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.8-flash")
+        self.gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+        # Comma-separated. Answer models tried after GEMINI_MODEL; routing
+        # (domain/intent) models used for the cheap classification call.
+        self.gemini_fallback_models = [m.strip() for m in os.getenv(
+            "GEMINI_FALLBACK_MODELS", "gemini-3.5-flash-lite,gemini-3.1-flash-lite,gemma-4-26b-a4b-it").split(",") if m.strip()]
+        self.gemini_classifier_models = [m.strip() for m in os.getenv(
+            "GEMINI_CLASSIFIER_MODELS", "gemini-3.1-flash-lite,gemini-flash-lite-latest").split(",") if m.strip()]
 
         self.ollama_base_url = os.getenv("OLLAMA_BASE_URL", "http://localhost:11434")
         self.ollama_model = os.getenv("OLLAMA_MODEL", "llama3.1")

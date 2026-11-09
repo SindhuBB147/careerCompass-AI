@@ -4,7 +4,7 @@ from rag.retriever import RetrievedItem
 
 def test_system_prompt_includes_guardrail_instructions():
     prompt = build_system_prompt({}, [])
-    assert "Never fabricate facts" in prompt
+    assert "Never fabricate or estimate them" in prompt
     assert "You are CareerCompass AI" in prompt
     assert "## Context" in prompt
 

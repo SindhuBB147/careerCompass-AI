@@ -15,6 +15,7 @@ from rag.citation_service import build_citations
 from rag.document_processor import ingest_document, reindex_all, reindex_document
 from rag.embeddings.factory import build_embedding_provider
 from rag.intent import classify_intent, expand_query
+from rag.query_understanding import OUT_OF_DOMAIN_REPLY, understand_query
 from rag.llm.base import LlmMessage
 from rag.llm.fallback_provider import FallbackTemplateProvider
 from rag.llm.factory import build_llm_provider
@@ -168,7 +169,6 @@ async def _active_prompt_header(pool) -> Optional[str]:
 async def _prepare_rag(req: RagQueryRequest):
     """Treat database-backed provider settings and retrieval as enrichment,
     not as prerequisites for basic rule-based counselor guidance."""
-    intent_result = classify_intent(req.query)
     pool = None
     active_llm_provider = build_llm_provider(settings)
     retrieval = RetrievalResult(
@@ -191,9 +191,22 @@ async def _prepare_rag(req: RagQueryRequest):
             active_llm_provider = await resolve_llm_provider(pool, settings)
         except Exception as exc:  # noqa: BLE001
             logger.warning("Could not resolve live counselor provider; using configured default (%s)", type(exc).__name__)
+    history = build_history(
+        [t.model_dump() for t in req.conversation_history], max_turns=settings.max_history_turns
+    )
+    # Understand the question (domain + intent + a standalone rewrite that
+    # carries details from earlier turns) before retrieving anything, so
+    # retrieval and the answer are driven by this question, not a generic
+    # admissions default.
+    classifier = active_llm_provider.for_classification() if hasattr(active_llm_provider, "for_classification") else active_llm_provider
+    understood = await understand_query(classifier, req.query, history)
+    intent_result = classify_intent(understood.standalone_query)
+    intent_result.primary = understood.legacy_bucket
+
+    if pool is not None and understood.in_domain:
         try:
             retrieval = await retrieve(
-                pool, embedding_provider, settings, req.query, intent_result, req.structured_context
+                pool, embedding_provider, settings, understood.standalone_query, intent_result, req.structured_context
             )
         except Exception as exc:  # noqa: BLE001
             logger.warning("Counselor retrieval failed; using supplied verified context only (%s)", type(exc).__name__)
@@ -202,11 +215,26 @@ async def _prepare_rag(req: RagQueryRequest):
     # The tools' ready-made summary repeats their detailed "tool_result"
     # records; the model gets the records and writes its own answer.
     prompt_items = [item for item in retrieval.items if item.source_type != "tool_summary"]
-    system_prompt = build_system_prompt(req.student_context, prompt_items, system_prompt_header=prompt_header)
-    history = build_history(
-        [t.model_dump() for t in req.conversation_history], max_turns=settings.max_history_turns
+    system_prompt = build_system_prompt(
+        req.student_context, prompt_items, system_prompt_header=prompt_header,
+        intent=understood.intent, declined_part=understood.declined_part, missing_info=understood.missing_info,
     )
-    return pool, intent_result, active_llm_provider, retrieval, system_prompt, history
+    logger.info("Counsellor query understood: intent=%s in_domain=%s via=%s", understood.intent, understood.in_domain, understood.source)
+    return pool, intent_result, active_llm_provider, retrieval, system_prompt, history, understood
+
+
+def _out_of_domain_response(intent_result) -> RagQueryResponse:
+    return RagQueryResponse(
+        answer=OUT_OF_DOMAIN_REPLY, reasoning="", intent="out_of_domain",
+        confidence_score=1.0, confidence_level="high", low_confidence=False, sources_cited=[],
+        suggested_questions=[
+            "Which colleges can I get with my KCET rank?",
+            "What is the difference between CSE and AI & ML?",
+            "Which scholarships can I apply for?",
+        ],
+        related_colleges=[], action_buttons=[], provider="policy", model="domain-guard", degraded=False,
+        tokens_in=0, tokens_out=0,
+    )
 
 
 def _fallback_provider(retrieval: RetrievalResult) -> FallbackTemplateProvider:
@@ -224,14 +252,18 @@ def _fallback_provider(retrieval: RetrievalResult) -> FallbackTemplateProvider:
     # roadmaps). Guidance mode returns it as-is, citing the records it used.
     tool_answer = next((item.content for item in retrieval.items if item.source_type == "tool_summary"), None)
     tool_sources = [item.tag for item in retrieval.items if item.source_type == "tool_result"]
+    documents = [(item.tag, item.title, item.content) for item in retrieval.items if item.source_type == "document"]
     return FallbackTemplateProvider(
+        documents=documents,
         verified_records=records, missing_records=missing, attachments=attachments,
         tool_answer=tool_answer, tool_sources=tool_sources,
     )
 
 
 async def _run_rag_pipeline(req: RagQueryRequest):
-    pool, intent_result, active_llm_provider, retrieval, system_prompt, history = await _prepare_rag(req)
+    pool, intent_result, active_llm_provider, retrieval, system_prompt, history, understood = await _prepare_rag(req)
+    if not understood.in_domain:
+        return _out_of_domain_response(intent_result)
     if active_llm_provider.name == "fallback":
         active_llm_provider = _fallback_provider(retrieval)
 
@@ -293,7 +325,12 @@ async def rag_query(req: RagQueryRequest):
 @app.post("/rag/query/stream", dependencies=[Depends(verify_internal_token)])
 async def rag_query_stream(req: RagQueryRequest):
     async def event_stream():
-        pool, intent_result, active_llm_provider, retrieval, system_prompt, history = await _prepare_rag(req)
+        pool, intent_result, active_llm_provider, retrieval, system_prompt, history, understood = await _prepare_rag(req)
+        if not understood.in_domain:
+            final = _out_of_domain_response(intent_result).model_dump()
+            yield f"data: {_sse_json({'delta': OUT_OF_DOMAIN_REPLY})}\n\n"
+            yield f"event: done\ndata: {_sse_json(final)}\n\n"
+            return
         if active_llm_provider.name == "fallback":
             active_llm_provider = _fallback_provider(retrieval)
 

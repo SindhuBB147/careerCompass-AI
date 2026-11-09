@@ -109,7 +109,7 @@ async def test_gemini_rejects_empty_or_malformed_candidate_for_pipeline_fallback
 
 @respx.mock
 async def test_gemini_sends_key_in_header_not_query_string():
-    route = respx.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent").mock(
+    route = respx.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent").mock(
         return_value=Response(200, json={"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
     )
     provider = GeminiProvider(api_key="gm-test")
@@ -120,8 +120,9 @@ async def test_gemini_sends_key_in_header_not_query_string():
 
 
 @respx.mock
-async def test_gemini_retries_once_on_high_demand_503():
-    route = respx.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent").mock(
+async def test_gemini_retries_on_high_demand_503(monkeypatch):
+    monkeypatch.setattr("rag.llm.gemini_provider._RETRY_DELAYS", (0.0, 0.0, 0.0))
+    route = respx.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent").mock(
         side_effect=[
             Response(503, json={"error": {"code": 503, "status": "UNAVAILABLE"}}),
             Response(200, json={"candidates": [{"content": {"parts": [{"text": "after retry"}]}}]}),
@@ -134,10 +135,11 @@ async def test_gemini_retries_once_on_high_demand_503():
 
 
 @respx.mock
-async def test_gemini_raises_after_second_503_so_pipeline_can_fall_back():
+async def test_gemini_raises_after_retries_exhausted_so_pipeline_can_fall_back(monkeypatch):
+    monkeypatch.setattr("rag.llm.gemini_provider._RETRY_DELAYS", (0.0, 0.0, 0.0))
     import httpx
     import pytest
-    respx.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent").mock(
+    respx.post("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent").mock(
         return_value=Response(503, json={"error": {"code": 503}})
     )
     provider = GeminiProvider(api_key="gm-test")
@@ -197,7 +199,13 @@ async def test_fallback_provider_admits_no_data_when_context_heading_absent():
     system_prompt = "Header text with no context section in this prompt at all."
     provider = FallbackTemplateProvider()
     result = await provider.generate(system_prompt, HISTORY, "Some question")
-    assert "What specific exam" in result.text
+    assert "temporarily unavailable" in result.text
+
+
+async def test_fallback_provider_quotes_question_specific_documents_when_no_guidance_matches():
+    provider = FallbackTemplateProvider(documents=[("S2", "Biotech careers", "Biotechnology graduates work in pharma and research.")])
+    result = await provider.generate("", [], "Is biotechnology good for pharma research?")
+    assert "[S2]" in result.text and "Biotechnology graduates" in result.text
 
 
 async def test_fallback_provider_gives_basic_kcet_comedk_guidance_without_cutoff_claims():
@@ -381,3 +389,14 @@ async def test_fallback_provider_prefers_quoting_the_students_file_over_tool_ans
     result = await provider.generate("", [], "what does my attached marks card say about chemistry?")
     assert "Chemistry 91" in result.text
     assert "## Scholarships" not in result.text
+
+
+@respx.mock
+async def test_gemini_moves_to_next_model_when_daily_quota_exhausted(monkeypatch):
+    monkeypatch.setattr("rag.llm.gemini_provider._RETRY_DELAYS", (0.0, 0.0, 0.0))
+    base = "https://generativelanguage.googleapis.com/v1beta/models/"
+    respx.post(base + "main-model:generateContent").mock(return_value=Response(429, text="GenerateRequestsPerDayPerProjectPerModel"))
+    respx.post(base + "lite-model:generateContent").mock(return_value=Response(200, json={"candidates": [{"content": {"parts": [{"text": "from lite"}]}}]}))
+    provider = GeminiProvider(api_key="k", model="main-model", fallback_models=["lite-model"])
+    result = await provider.generate("s", [], "q")
+    assert result.text == "from lite" and result.model == "lite-model"

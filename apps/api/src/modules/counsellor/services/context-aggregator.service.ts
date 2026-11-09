@@ -467,7 +467,9 @@ export class ContextAggregatorService {
     for (const [topic, keywords] of Object.entries(TOPIC_KEYWORDS)) {
       if (keywords.some(kw => lowered.includes(kw))) topics.add(topic);
     }
-    if (topics.size === 0) topics.add('admissions'); // sensible default for an admissions counsellor
+    // No default topic: a career or general question must not be padded with
+    // the student's admission predictions and cutoffs, which made unrelated
+    // questions receive the same admissions-shaped context (and answers).
     return topics;
   }
 }
