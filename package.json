@@ -10,9 +10,6 @@
     "build:packages": "npm run build -w packages/config -w packages/types -w packages/utils"
   },
   "devDependencies": {
-    "next": "^16.5.3"
-  },
-  "dependencies": {
-    "nodemailer": "10.6.8"
+    "next": "^14.1.0"
   }
 }

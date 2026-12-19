@@ -4,21 +4,6 @@
   "private": true,
   "description": "Prisma is used here purely to author and version the SQL migrations for the ai-service's PostgreSQL/pgvector database. It is never a runtime dependency of the Python service — see prisma/README.md.",
   "devDependencies": {
-    "prisma": "^6.12.0"
-  },
-  "dependencies": {
-    "@nestjs/common": "12.7.3",
-    "@nestjs/config": "12.1.1",
-    "@nestjs/core": "12.7.3",
-    "@nestjs/mongoose": "12.0.2",
-    "@nestjs/platform-express": "12.7.3",
-    "@nestjs/testing": "12.7.3",
-    "@nestjs/throttler": "6.8.0",
-    "eslint-config-next": "16.5.3",
-    "exceljs": "3.4.0",
-    "mongoose": "9.13.6",
-    "next": "16.5.3",
-    "nodemailer": "10.6.8",
-    "puppeteer-core": "26.3.0"
+    "prisma": "6.19.3"
   }
 }
