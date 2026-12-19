@@ -27,6 +27,8 @@ export class PredictCollegesDto {
   /** NEET counselling dimensions; exact-match filters against sourced cutoffs. */
   @IsOptional() @IsString() counsellingAuthority?: string;
   @IsOptional() @IsString() quota?: string;
+  /** NEET: "Kalyana Karnataka" compares against KEA's 371(j) columns (GMH, 1RH, GMPH …); default is the general columns. */
+  @IsOptional() @IsString() region?: string;
 
   /** Optional source-year and round filters for historical COMEDK cutoffs. */
   @IsOptional() @IsInt() @Min(2000) @Max(2100) cutoffYear?: number;

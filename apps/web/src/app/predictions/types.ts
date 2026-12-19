@@ -44,6 +44,9 @@ export interface RankedCollegeResult {
     sourceUrl?: string;
     sourceCollegeCode?: string;
     sourceBranchCode?: string;
+    quota?: string | null;
+    sourceFile?: string;
+    sourcePage?: number;
   }>;
   branches?: Array<{
     courseId: string;
@@ -66,6 +69,11 @@ export interface PredictCollegesResponse {
   totalResults: number;
   insights: string[];
   locationCollegeDiscoveries?: number;
+  /** The exact cutoff list the results were compared against (KCET). */
+  cutoffBasis?: {
+    examCode: string; year: number | null; round: number | null; quota: string | null; category: string;
+    records: number; sourceFiles: string[];
+  };
   filterDiagnostics?: {
     sourceCutoffRecords: number;
     afterPreferredCourse: number;
@@ -100,6 +108,8 @@ export interface PredictCollegesRequest {
   /** NEET-only counselling dimensions; required for NEET, exact-match against sourced cutoffs. */
   counsellingAuthority?: string;
   quota?: string;
+  /** NEET: "Kalyana Karnataka" compares against KEA's 371(j) columns. */
+  region?: string;
   cutoffYear?: number;
   cutoffRound?: number;
   discipline?: string;

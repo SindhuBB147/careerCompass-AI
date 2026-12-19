@@ -9,6 +9,7 @@ import {
   BulkUploadDto,
   CutoffPdfExportQueryDto,
   CutoffQueryDto,
+  CutoffRecordQueryDto,
   CutoffTrendQueryDto,
   ResolveConflictDto,
   UpdateCutoffDto,
@@ -100,6 +101,12 @@ export class GenericCutoffController {
     res.send(pdf.buffer);
   }
 
+  /** Verified cutoff lists (year + round + quota) available for College Prediction. */
+  @Get('coverage') @Public()
+  async getCoverage(@Query('examCode') examCode: string = 'KCET') {
+    return { success: true, data: { lists: await this.svc.getVerifiedListCoverage(examCode) } };
+  }
+
   @Get('categories') @Public()
   async getCategories(@Query('examCode') examCode: string = 'KCET') {
     return { success: true, data: { categories: this.svc.getExamCategories(examCode) } };
@@ -117,6 +124,16 @@ export class AdminCutoffController {
   async getDashboard() {
     const data = await this.svc.getDashboardStats();
     return { success: true, data };
+  }
+
+  @Get('records') @Roles('data_manager', 'super_admin')
+  async listRecords(@Query() q: CutoffRecordQueryDto) {
+    return { success: true, data: await this.svc.listRecords(q) };
+  }
+
+  @Get('records/facets') @Roles('data_manager', 'super_admin')
+  async recordFacets(@Query() q: CutoffRecordQueryDto) {
+    return { success: true, data: await this.svc.recordFacets(q) };
   }
 
   @Post('parse-file') @Roles('data_manager', 'super_admin')

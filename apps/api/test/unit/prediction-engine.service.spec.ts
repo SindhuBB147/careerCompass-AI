@@ -94,6 +94,54 @@ describe('PredictionEngineService', () => {
       expect(cutoffService.findVerifiedCutoffs).toHaveBeenCalledWith('KCET', { category: '1G', round: 3 });
     });
 
+    it('compares KCET only against the exact quota list and reports which list it used', async () => {
+      // A 2026 Round 2 "Rest of Karnataka" row imported from the KEA PDF, and a
+      // legacy 2023 row stored without a quota, for the same college/course/category.
+      kcetSourceRows = [
+        { collegeId: 'col-1', courseId: 'CSE', courseName: 'Computer Science & Engineering', category: 'GM', year: 2026, round: 2, quota: 'Rest of Karnataka', closingRank: 4540, source: 'official', metadata: { sourceFile: 'e 2026 2nd round .pdf', sourcePage: 1 } },
+        { collegeId: 'col-1', courseId: 'CSE', courseName: 'Computer Science & Engineering', category: 'GM', year: 2023, round: 2, closingRank: 2929, source: 'official', metadata: { sourceFile: 'ENGG_CUTOFF_2023_R2english.pdf' } },
+      ];
+      const result = await engine.predictColleges({ ...baseDto, rank: 4000, cutoffYear: 2026, cutoffRound: 2, quota: 'Rest of Karnataka' });
+      expect(result.cutoffBasis).toEqual({ examCode: 'KCET', year: 2026, round: 2, quota: 'Rest of Karnataka', category: 'GM', records: 1, sourceFiles: ['e 2026 2nd round .pdf'] });
+      expect(result.results[0].previousYearCutoff).toBe(4540);
+      // The 2023 list has no quota recorded, so it is not mixed into the 2026 Rest of Karnataka history.
+      expect(result.results[0].historicalCutoffs.map(h => [h.year, h.quota])).toEqual([[2026, 'Rest of Karnataka']]);
+
+      await expect(engine.predictColleges({ ...baseDto, cutoffYear: 2026, cutoffRound: 2 }))
+        .rejects.toThrow(/No verified KCET cutoff evidence is available for GM, 2026 Round 2\. Data unavailable/);
+      await expect(engine.predictColleges({ ...baseDto, cutoffYear: 2026, cutoffRound: 2, quota: 'Kalyana Karnataka' }))
+        .rejects.toThrow(/Kalyana Karnataka\. Data unavailable/);
+    });
+
+    it('compares a Kalyana Karnataka quota search against the 371(j) "H" columns', async () => {
+      kcetSourceRows = [{ collegeId: 'col-1', courseId: 'CSE', courseName: 'Computer Science & Engineering', category: '2AKH', year: 2026, round: 2, quota: 'Kalyana Karnataka', closingRank: 20268, source: 'official' }];
+      const result = await engine.predictColleges({ ...baseDto, category: '2A', horizontalReservations: ['Kannada Medium'], cutoffYear: 2026, cutoffRound: 2, quota: 'Kalyana Karnataka' });
+      expect(cutoffService.findVerifiedCutoffs).toHaveBeenCalledWith('KCET', { category: '2AKH', round: 2 });
+      expect(result.cutoffBasis).toMatchObject({ quota: 'Kalyana Karnataka', category: '2AKH', records: 1 });
+    });
+
+    it('keeps engineering and pharmacy cutoff lists apart by discipline', async () => {
+      kcetColleges = [makeCollege(), makeCollege({ id: 'pharm-1', name: 'Government College of Pharmacy', courses: [makeCourse({ courseId: 'B001-C1', name: 'Bachelor of Pharmacy', degreeType: 'B.Pharm', discipline: 'Pharmacy' })] })];
+      kcetSourceRows = [
+        { collegeId: 'col-1', courseId: 'CSE', courseName: 'Computer Science & Engineering', category: 'GM', year: 2026, round: 2, quota: 'Rest of Karnataka', closingRank: 4540, source: 'official', metadata: { stream: 'Engineering' } },
+        { collegeId: 'pharm-1', courseId: 'B001-C1', courseName: 'Bachelor of Pharmacy', category: 'GM', year: 2026, round: 2, quota: 'Rest of Karnataka', closingRank: 18013, source: 'official', metadata: { stream: 'Pharmacy', programme: 'B.Pharm' } },
+      ];
+      const pharma = await engine.predictColleges({ ...baseDto, discipline: 'B-Pharma', courseSelections: undefined, cutoffYear: 2026, cutoffRound: 2, quota: 'Rest of Karnataka' });
+      expect(pharma.results.map(r => [r.collegeName, r.previousYearCutoff])).toEqual([['Government College of Pharmacy', 18013]]);
+      const engineering = await engine.predictColleges({ ...baseDto, cutoffYear: 2026, cutoffRound: 2, quota: 'Rest of Karnataka' });
+      expect(engineering.results.map(r => r.collegeName)).toEqual(['Test College']);
+      await expect(engine.predictColleges({ ...baseDto, discipline: 'Pharma-D', courseSelections: undefined, cutoffYear: 2026, cutoffRound: 2, quota: 'Rest of Karnataka' }))
+        .rejects.toThrow(/Data unavailable/);
+      await expect(engine.predictColleges({ ...baseDto, discipline: 'Lateral Entry B-Pharma', courseSelections: undefined, cutoffYear: 2026, cutoffRound: 2, quota: 'Rest of Karnataka' }))
+        .rejects.toThrow(/Data unavailable/);
+    });
+
+    it('maps the 2026 SC sub-categories to the S1–S4 columns KEA publishes', async () => {
+      kcetSourceRows = [{ collegeId: 'col-1', courseId: 'CSE', courseName: 'Computer Science & Engineering', category: 'S3R', year: 2026, round: 2, quota: 'Rest of Karnataka', closingRank: 50000, source: 'official' }];
+      await engine.predictColleges({ ...baseDto, category: 'SC-C (80%)', horizontalReservations: ['Rural Quota'], cutoffYear: 2026, cutoffRound: 2, quota: 'Rest of Karnataka' });
+      expect(cutoffService.findVerifiedCutoffs).toHaveBeenCalledWith('KCET', { category: 'S3R', round: 2 });
+    });
+
     it('throws when KCET discipline is missing', async () => {
       const dto = { ...baseDto, discipline: undefined };
       await expect(engine.predictColleges(dto)).rejects.toThrow(/Discipline is required/);
@@ -120,11 +168,11 @@ describe('PredictionEngineService', () => {
       });
       collegeRepo.findByExamAndDiscipline.mockResolvedValue([neetCollege]);
       cutoffService.findVerifiedCutoffs.mockResolvedValue([
-        { collegeId: 'col-1', courseId: 'MBBS', year: 2023, round: 1, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', closingRank: 2000 },
-        { collegeId: 'col-1', courseId: 'MBBS', year: 2024, round: 1, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', closingRank: 1800 },
+        { collegeId: 'col-1', courseId: 'MBBS', year: 2023, round: 1, category: 'GM', counsellingAuthority: 'KEA', quota: 'Government', closingRank: 2000 },
+        { collegeId: 'col-1', courseId: 'MBBS', year: 2024, round: 1, category: 'GM', counsellingAuthority: 'KEA', quota: 'Government', closingRank: 1800 },
       ]);
       const result = await engine.predictColleges({
-        examCode: 'NEET', rank: 1500, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', courseSelections: ['MBBS'],
+        examCode: 'NEET', rank: 1500, category: 'GM', counsellingAuthority: 'KEA', quota: 'Government', courseSelections: ['MBBS'],
         sortBy: 'nirf', page: 1, limit: 20,
       });
       expect(collegeRepo.findByExamAndDiscipline).toHaveBeenCalledWith('NEET');
@@ -145,14 +193,14 @@ describe('PredictionEngineService', () => {
       });
       collegeRepo.findByExamAndDiscipline.mockResolvedValue([neetCollege]);
       cutoffService.findVerifiedCutoffs.mockResolvedValue([
-        { collegeId: 'col-1', courseId: 'MBBS', year: 2023, round: 1, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', openingRank: 500, closingRank: 2000 },
-        { collegeId: 'col-1', courseId: 'MBBS', year: 2024, round: 1, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', openingRank: 450, closingRank: 1800 },
-        { collegeId: 'col-1', courseId: 'MBBS', year: 2023, round: 2, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', openingRank: 300, closingRank: 1000 },
-        { collegeId: 'col-1', courseId: 'MBBS', year: 2023, round: 1, category: 'SC', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', openingRank: 1000, closingRank: 5000 },
+        { collegeId: 'col-1', courseId: 'MBBS', year: 2023, round: 1, category: 'GM', counsellingAuthority: 'KEA', quota: 'Government', openingRank: 500, closingRank: 2000 },
+        { collegeId: 'col-1', courseId: 'MBBS', year: 2024, round: 1, category: 'GM', counsellingAuthority: 'KEA', quota: 'Government', openingRank: 450, closingRank: 1800 },
+        { collegeId: 'col-1', courseId: 'MBBS', year: 2023, round: 2, category: 'GM', counsellingAuthority: 'KEA', quota: 'Government', openingRank: 300, closingRank: 1000 },
+        { collegeId: 'col-1', courseId: 'MBBS', year: 2023, round: 1, category: 'SC', counsellingAuthority: 'KEA', quota: 'Government', openingRank: 1000, closingRank: 5000 },
       ]);
 
       const result = await engine.predictColleges({
-        examCode: 'NEET', rank: 1500, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', courseSelections: ['MBBS'],
+        examCode: 'NEET', rank: 1500, category: 'GM', counsellingAuthority: 'KEA', quota: 'Government', courseSelections: ['MBBS'],
         cutoffYear: 2023, cutoffRound: 1, sortBy: 'rank_fit', page: 1, limit: 20,
       });
 
@@ -170,13 +218,44 @@ describe('PredictionEngineService', () => {
       collegeRepo.findByExamAndDiscipline.mockResolvedValue([neetCollege]);
       cutoffService.countVerifiedCutoffs.mockResolvedValue(0);
       const result = await engine.predictColleges({
-        examCode: 'NEET', rank: 1500, category: 'GM', counsellingAuthority: 'KEA', quota: 'General pool – MBBS-GOVT row', courseSelections: ['MBBS'],
+        examCode: 'NEET', rank: 1500, category: 'GM', counsellingAuthority: 'KEA', quota: 'Government', courseSelections: ['MBBS'],
         filters: { district: 'Mysuru' }, sortBy: 'nirf', page: 1, limit: 20,
       });
       expect(result.results).toHaveLength(1);
       expect(result.results[0]).toMatchObject({ collegeId: 'col-1', evidenceStatus: 'unavailable', dataStatus: 'unavailable', historicalCutoffs: [] });
       expect(result.filterDiagnostics?.locationCollegeCount).toBe(1);
       expect(result.filterDiagnostics?.sourceCutoffRecords).toBe(0);
+    });
+
+    it('compares NEET against the KEA column for the seat type, category, reservation and region', async () => {
+      const neetCollege = makeCollege({ courses: [makeCourse({ courseId: 'M001-C1', name: 'Bachelor of Medicine, Bachelor of Surgery', degreeType: 'MBBS', discipline: 'Medicine', examsAccepted: ['NEET'] })] });
+      collegeRepo.findByExamAndDiscipline.mockResolvedValue([neetCollege]);
+      const row = (category: string, quota: string, closingRank: number) => ({ collegeId: 'col-1', courseId: 'M001-C1', year: 2024, round: 2, category, counsellingAuthority: 'KEA', quota, closingRank, metadata: { sourceFile: 'medi_cutoff_2024_gen_r2_FIN.pdf' } });
+      const rows = [row('SCG', 'Government', 38461), row('1RH', 'Government', 22000), row('GMPH', 'Private', 126615), row('OPN', 'Private', 53817), row('NRI', 'NRI', 914907), row('OTH', 'Management', 1258889)];
+      cutoffService.findVerifiedCutoffs.mockImplementation(async (_exam: string, filters: { category: string }) => rows.filter(r => r.category === filters.category));
+      const predict = (extra: Partial<PredictCollegesDto>) => engine.predictColleges({
+        examCode: 'NEET', rank: 30000, category: 'GM', counsellingAuthority: 'KEA', quota: 'Government', courseSelections: ['MBBS'], sortBy: 'rank_fit', page: 1, limit: 20, ...extra,
+      } as PredictCollegesDto);
+
+      const sc = await predict({ category: 'SC' });
+      expect(cutoffService.findVerifiedCutoffs).toHaveBeenLastCalledWith('NEET', { category: 'SCG' });
+      expect(sc.results[0].previousYearCutoff).toBe(38461);
+      expect(sc.cutoffBasis).toEqual({ examCode: 'NEET', year: null, round: null, quota: 'Government', category: 'SCG', records: 1, sourceFiles: ['medi_cutoff_2024_gen_r2_FIN.pdf'] });
+      expect((await predict({ category: 'Cat-1', horizontalReservations: ['Rural Quota'], region: 'Kalyana Karnataka' })).results[0].previousYearCutoff).toBe(22000);
+      expect((await predict({ quota: 'Private', category: 'GMP', region: 'Kalyana Karnataka' })).results[0].previousYearCutoff).toBe(126615);
+      expect((await predict({ quota: 'private', category: 'OPN' })).results[0].previousYearCutoff).toBe(53817);
+      expect((await predict({ quota: 'NRI', category: 'NRI' })).results[0].previousYearCutoff).toBe(914907);
+      expect((await predict({ quota: 'Management', category: 'OTH' })).results[0].previousYearCutoff).toBe(1258889);
+
+      // Combinations KEA does not publish are rejected rather than compared against another list.
+      await expect(predict({ quota: 'Private', category: 'GM' })).rejects.toThrow(/not a category of KEA Private seats\. Allowed: GMP, OPN/);
+      await expect(predict({ quota: 'NRI', category: 'GM' })).rejects.toThrow(/Allowed: NRI/);
+      await expect(predict({ quota: 'Private', category: 'GMP', horizontalReservations: ['Rural Quota'] })).rejects.toThrow(/only for Government seats/);
+      await expect(predict({ quota: 'Private', category: 'OPN', region: 'Kalyana Karnataka' })).rejects.toThrow(/no Kalyana Karnataka column for Private OPN/);
+      await expect(predict({ horizontalReservations: ['PwD'] })).rejects.toThrow(/only for Rural Quota and Kannada Medium/);
+      await expect(predict({ horizontalReservations: ['Rural Quota', 'Kannada Medium'] })).rejects.toThrow(/at most one/);
+      await expect(predict({ quota: 'General pool' })).rejects.toThrow(/not a KEA NEET seat type/);
+      await expect(predict({ category: 'EWS' })).rejects.toThrow(/not a valid category for NEET/);
     });
 
     it('rejects an examination code outside the supported prediction set', async () => {
@@ -580,6 +659,27 @@ describe('PredictionEngineService', () => {
     kcetSourceRows = kcetRowsFor(kcetColleges, 12000, 'GM');
     await expect(engine.predictColleges({ ...baseDto, category: 'SC' })).rejects.toThrow(/No verified KCET cutoff evidence is available for SCG/);
     expect(cutoffService.findVerifiedCutoffs).toHaveBeenCalledWith('KCET', { category: 'SCG', round: 3 });
+  });
+
+  it('orders by admission probability first, then by the tightest closing rank the student still clears', async () => {
+    // Student rank 10000, compared against 2024 Round 3; 2023 adds the second comparable year.
+    const plan: Record<string, number[]> = {
+      tightFit: [12000, 11000],      // 100%, clears 2024 by 1000
+      wideFit: [30000, 50000],       // 100%, clears 2024 by 40000
+      sometimes: [9000, 12000],      // 50%
+      nearMiss: [8000, 9500],        // 0%, misses 2024 by 500
+      farMiss: [5000, 6000],         // 0%, misses 2024 by 4000
+      oneYear: [NaN, 10500],         // one comparable year: probability unknown
+    };
+    kcetColleges = Object.keys(plan).map(id => makeCollege({ id, name: id }));
+    kcetSourceRows = Object.entries(plan).flatMap(([collegeId, [y2023, y2024]]) => [
+      ...(Number.isNaN(y2023) ? [] : [{ collegeId, courseId: 'CSE', courseName: 'Computer Science & Engineering', category: 'GM', year: 2023, round: 3, closingRank: y2023, source: 'official' }]),
+      { collegeId, courseId: 'CSE', courseName: 'Computer Science & Engineering', category: 'GM', year: 2024, round: 3, closingRank: y2024, source: 'official' },
+    ]);
+    const result = await engine.predictColleges({ ...baseDto, rank: 10000, cutoffYear: 2024, sortBy: 'rank_fit', limit: 2 });
+    const all = [result, ...(await Promise.all([2, 3].map(page => engine.predictColleges({ ...baseDto, rank: 10000, cutoffYear: 2024, sortBy: 'rank_fit', limit: 2, page }))))];
+    // Sorted across every page, not only the first.
+    expect(all.flatMap(r => r.results.map(item => item.collegeId))).toEqual(['tightFit', 'wideFit', 'sometimes', 'nearMiss', 'farMiss', 'oneYear']);
   });
 
   describe('ranking order', () => {

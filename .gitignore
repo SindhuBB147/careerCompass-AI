@@ -103,3 +103,11 @@ test_trace.cjs
 
 # TypeScript build cache
 *.tsbuildinfo
+
+# MongoDB backups and database exports
+atlas-dump/
+**/atlas-dump/
+*.bson
+*.bson.gz
+*.archive
+*.dump

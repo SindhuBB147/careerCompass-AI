@@ -162,8 +162,29 @@ export function courseMatchesDiscipline(course: MatchableCourse, disciplineValue
 
 // ── Category taxonomies (vertical reservation) per exam ─────────────────────
 
-export const KCET_CATEGORIES = ['GM', 'SC', 'ST', 'Cat-1', '2A', '2B', '3A', '3B'];
-export const NEET_CATEGORIES = ['GM', 'SC', 'ST', 'Cat-1', '2A', '2B', '3A', '3B', 'EWS'];
+// SC-A … SC-C (20%) are KEA's 2026 SC sub-categories, published as S1–S4
+// ("S1 -> SCA, S2->SCB, S3->SCC(80%), S4->SCC(20%)" in the official PDFs).
+export const KCET_CATEGORIES = ['GM', 'SC', 'ST', 'Cat-1', '2A', '2B', '3A', '3B', 'SC-A', 'SC-B', 'SC-C (80%)', 'SC-C (20%)'];
+/**
+ * KEA UGNEET seat types and the category columns each publishes. Government
+ * seats use the reservation columns (GM, SCG, 1G …, with Rural / Kannada
+ * medium and 371(j) Kalyana Karnataka "H" variants); private seats publish GMP
+ * (GMPH in Kalyana Karnataka) and OPN; NRI seats NRI; management ("Others")
+ * seats OTH. Prediction compares a student only within one of these lists.
+ */
+export const NEET_SEAT_TYPE_CATEGORIES: Record<string, string[]> = {
+  Government: [...KCET_CATEGORIES],
+  Private: ['GMP', 'OPN'],
+  Management: ['OTH'],
+  NRI: ['NRI'],
+};
+export const NEET_CATEGORIES = [...new Set(Object.values(NEET_SEAT_TYPE_CATEGORIES).flat())];
+/** Horizontal reservations KEA publishes for NEET Government seats (R and K columns). */
+export const NEET_HORIZONTAL_RESERVATIONS = ['Rural Quota', 'Kannada Medium'];
+/** Regions with their own KEA columns: 371(j) Kalyana Karnataka seats use "H" codes (GMH, 1RH, GMPH). */
+export const NEET_REGIONS = ['Rest of Karnataka', 'Kalyana Karnataka'];
+/** Category columns KEA publishes a Kalyana Karnataka variant of, per seat type. */
+export const NEET_KALYANA_KARNATAKA_SEAT_CATEGORIES: Record<string, string[]> = { Government: [...KCET_CATEGORIES], Private: ['GMP'] };
 // COMEDK's source calls these seat types. Verified data currently includes GM
 // and KKR records across 2024 Round 2 Phase 1 and Round 3.
 export const COMEDK_SEAT_TYPES = ['GM', 'KKR'];

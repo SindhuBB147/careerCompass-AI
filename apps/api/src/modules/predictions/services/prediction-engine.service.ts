@@ -10,6 +10,7 @@ import { PredictCollegesDto, PredictorFiltersDto } from '../dto/predict-colleges
 import {
   courseOptionsForExam, courseMatchesSelection, courseMatchesDiscipline,
   resolveDisciplineOption, allowedCategoriesForExam,
+  NEET_SEAT_TYPE_CATEGORIES, NEET_HORIZONTAL_RESERVATIONS, NEET_REGIONS, NEET_KALYANA_KARNATAKA_SEAT_CATEGORIES,
   SupportedExam,
 } from '../utils/course-matcher.util';
 import {
@@ -51,7 +52,7 @@ export interface RankedCollegeResult {
   };
   dataStatus?: 'complete' | 'insufficient' | 'unavailable';
   evidenceStatus?: 'verified-cutoff' | 'unavailable';
-  historicalCutoffs: Array<{ year: number; round: number; roundLabel?: string; phase?: number | string | null; category: string; openingRank?: number | null; closingRank: number; source?: string; sourceUrl?: string; sourceCollegeCode?: string; sourceBranchCode?: string }>;
+  historicalCutoffs: Array<{ year: number; round: number; roundLabel?: string; phase?: number | string | null; category: string; openingRank?: number | null; closingRank: number; source?: string; sourceUrl?: string; sourceCollegeCode?: string; sourceBranchCode?: string; quota?: string | null; sourceFile?: string; sourcePage?: number }>;
   eligibilityStatus?: 'HISTORICALLY_ELIGIBLE' | 'HISTORICALLY_NOT_ELIGIBLE' | 'INSUFFICIENT_DATA';
   portfolioClassification?: 'SAFE' | 'TARGET' | 'DREAM' | 'OUTSIDE_HISTORICAL_RANGE' | 'INSUFFICIENT_DATA';
   rankMargin?: number | null;
@@ -81,6 +82,11 @@ export interface PredictCollegesResult {
   totalResults: number;
   insights: string[];
   locationCollegeDiscoveries?: number;
+  /** The exact cutoff list the results were compared against (KCET; NEET across the matching years and rounds). */
+  cutoffBasis?: {
+    examCode: string; year: number | null; round: number | null; quota: string | null; category: string;
+    records: number; sourceFiles: string[];
+  };
   /** Read-only COMEDK pipeline counts, used to explain empty filtered results. */
   filterDiagnostics?: {
     sourceCutoffRecords: number;
@@ -98,6 +104,9 @@ export interface PredictCollegesResult {
   };
 }
 
+/** A branch's admission evidence for ordering: probability (null below two comparable years), closing-rank margin, years. */
+interface BranchFit { probability: number | null; margin: number | null; years: number }
+
 interface MatchedPair {
   college: CollegeDocument;
   course: Course;
@@ -107,6 +116,7 @@ const CACHE_TTL_MS = 60_000;
 const KCET_CATEGORY_BASE: Record<string, string> = {
   GM: 'GM', SC: 'SCG', ST: 'STG', 'CAT-1': '1G',
   '2A': '2AG', '2B': '2BG', '3A': '3AG', '3B': '3BG',
+  'SC-A': 'S1G', 'SC-B': 'S2G', 'SC-C (80%)': 'S3G', 'SC-C (20%)': 'S4G',
 };
 const KCET_SUPPORTED_HORIZONTAL = new Set(['Rural Quota', 'Kannada Medium']);
 function kcetCutoffCategory(category: string, reservations: string[] = []): string {
@@ -115,6 +125,42 @@ function kcetCutoffCategory(category: string, reservations: string[] = []): stri
   if (reservation === 'Rural Quota') return base === 'GM' ? 'GMR' : `${base.slice(0, -1)}R`;
   if (reservation === 'Kannada Medium') return base === 'GM' ? 'GMK' : `${base.slice(0, -1)}K`;
   return base;
+}
+
+/**
+ * Stream and programme of a KCET cutoff record. Imported records carry them
+ * in metadata; older records without them are read from the course name
+ * (all such KCET records so far are engineering).
+ */
+export function kcetRowStream(row: { courseName?: string; metadata?: Record<string, any> }): { stream: string; programme: string | null } {
+  if (row.metadata?.stream) return { stream: row.metadata.stream, programme: row.metadata.programme ?? null };
+  const name = row.courseName ?? '';
+  if (/doctor of pharmacy|pharm(a)?[-.\s]?d\b/i.test(name)) return { stream: 'Pharmacy', programme: 'Pharma-D' };
+  if (/pharm/i.test(name)) return { stream: 'Pharmacy', programme: /lateral/i.test(name) ? 'B.Pharm (Lateral Entry)' : 'B.Pharm' };
+  return { stream: 'Engineering', programme: null };
+}
+
+/**
+ * KEA's 371(j) Kalyana Karnataka lists publish their own columns: the
+ * general column with an "H" suffix ("1G" → "1H", "1K" → "1KH",
+ * "GM" → "GMH", "S1G" → "S1H").
+ */
+export function kcetCategoryForQuota(code: string, quota?: string | null): string {
+  if (!quota || !(quota === 'Kalyana Karnataka' || quota.startsWith('Kalyana Karnataka – '))) return code;
+  return /G$/.test(code) && code !== 'G' ? `${code.slice(0, -1)}H` : `${code}H`;
+}
+
+/**
+ * The KEA UGNEET cutoff column a student is compared against. Government seats
+ * use the reservation columns, with the Rural / Kannada medium variant and the
+ * 371(j) Kalyana Karnataka "H" variant ("SC" → "SCG", "Cat-1" + Rural + Kalyana
+ * Karnataka → "1RH"); private GMP seats in Kalyana Karnataka are "GMPH"; OPN,
+ * NRI and OTH are printed as they are.
+ */
+export function neetCutoffCategory(quota: string, category: string, reservations: string[] = [], region?: string | null): string {
+  if (quota === 'Government') return kcetCategoryForQuota(kcetCutoffCategory(category, reservations), region);
+  const code = category.trim().toUpperCase();
+  return quota === 'Private' && code === 'GMP' ? kcetCategoryForQuota(code, region) : code;
 }
 
 /**
@@ -145,7 +191,8 @@ export class PredictionEngineService {
 
     const examCode = dto.examCode;
     const disciplineValue = 'Engineering';
-    const effectiveCategory = dto.category!.trim().toUpperCase();
+    // NEET cutoffs are stored under the column KEA printed for the seat type (validated in validateRequest).
+    const effectiveCategory = neetCutoffCategory(dto.quota!, dto.category!, dto.horizontalReservations, dto.region);
 
     const verifiedExamCutoffs = await this.cutoffService.countVerifiedCutoffs(examCode);
     const hasLocationSearch = Boolean(dto.filters?.district?.trim());
@@ -180,6 +227,7 @@ export class PredictionEngineService {
     }
 
     const results: RankedCollegeResult[] = [];
+    const comparedRows: CutoffDocument[] = [];
     for (const { college, course } of matches) {
       const trend = cutoffsByCollegeCourse.get(`${college.id}|${course.courseId}`) ?? [];
       // The repository already queries this category exactly. Keep this guard
@@ -190,6 +238,7 @@ export class PredictionEngineService {
         matchesNeetDimensions(row, { category: effectiveCategory, counsellingAuthority: dto.counsellingAuthority!, quota: dto.quota! }) &&
         (dto.cutoffYear === undefined || row.year === dto.cutoffYear) &&
         (dto.cutoffRound === undefined || row.round === dto.cutoffRound));
+      comparedRows.push(...categoryTrend);
       const historicalCutoffs = categoryTrend.map((t: any) => ({ year: t.year, round: t.round, roundLabel: t.metadata?.sourceRoundLabel, category: t.category, closingRank: t.closingRank, source: t.source, sourceUrl: t.metadata?.sourceUrl }));
       // NEET does not expose a selected counselling round in this form. For
       // rank-fit context, compare the latest verified round in each year so
@@ -299,6 +348,11 @@ export class PredictionEngineService {
     return {
       results: page, page: dto.page, limit: dto.limit, totalPages, totalResults, insights,
       locationCollegeDiscoveries: discoveryResults.length,
+      // The KEA column the student's seat type, category, reservation and region resolved to ("SC" → "SCG").
+      cutoffBasis: {
+        examCode: 'NEET', year: dto.cutoffYear ?? null, round: dto.cutoffRound ?? null, quota: dto.quota ?? null, category: effectiveCategory, records: comparedRows.length,
+        sourceFiles: [...new Set(comparedRows.map(row => (row as any).metadata?.sourceFile).filter((f): f is string => typeof f === 'string'))],
+      },
       filterDiagnostics: {
         sourceCutoffRecords: results.reduce((count, item) => count + item.historicalCutoffs.length, 0),
         afterPreferredCourse: results.length,
@@ -317,7 +371,7 @@ export class PredictionEngineService {
    * catalogue is authoritative here: course.examsAccepted is incomplete for
    * some rows in the imported KEA dataset. */
   private async predictKcet(dto: PredictCollegesDto): Promise<PredictCollegesResult> {
-    const category = kcetCutoffCategory(dto.category!, dto.horizontalReservations);
+    const category = kcetCategoryForQuota(kcetCutoffCategory(dto.category!, dto.horizontalReservations), dto.quota?.trim());
     const hasLocationSearch = Boolean(dto.filters?.district?.trim());
     const verifiedCount = await this.cutoffService.countVerifiedCutoffs('KCET');
     if (verifiedCount === 0 && !hasLocationSearch) {
@@ -325,21 +379,41 @@ export class PredictionEngineService {
     }
     // Fetch same-category, same-round records across years for branch history.
     // The result set itself still uses the exact selected year and round.
-    const historyRows = await this.cutoffService.findVerifiedCutoffs('KCET', {
+    // Quota is matched exactly: a selected quota compares only against records
+    // published for that seat type; no quota compares only against older
+    // records stored without one. Lists are never mixed across quotas.
+    const disciplineOption = resolveDisciplineOption(dto.discipline!);
+    const discipline = disciplineOption?.disciplineValue ?? 'Engineering';
+    // Each KCET stream (engineering, pharmacy …) is its own cutoff list.
+    // Records stored before streams were recorded are engineering records.
+    // Within a stream, the programme must match too (B.Pharm vs Pharm-D), and
+    // lateral-entry options never compare against regular lists.
+    const inSelectedStream = (row: { courseName?: string; quota?: string | null; metadata?: Record<string, any> }) => {
+      const { stream, programme } = kcetRowStream(row);
+      if (stream !== discipline) return false;
+      if (discipline === 'Engineering') return true;
+      // "(Practical)" disciplines compare only with the agriculturist (practical) quota lists, and vice versa.
+      if (/\(practical\)/i.test(disciplineOption?.label ?? '') !== /practical/i.test(row.quota ?? '')) return false;
+      const lateralOption = /lateral/i.test(disciplineOption?.label ?? '');
+      if (lateralOption !== /lateral/i.test(programme ?? '')) return false;
+      return !disciplineOption?.degreeTypeHint || (programme ?? '').startsWith(disciplineOption.degreeTypeHint);
+    };
+    const quota = dto.quota?.trim() || null;
+    const sameQuota = (row: { quota?: string | null }) => quota ? row.quota === quota : (row.quota === null || row.quota === undefined);
+    const historyRows = (await this.cutoffService.findVerifiedCutoffs('KCET', {
       category,
       round: dto.cutoffRound,
-    });
+    })).filter(row => sameQuota(row) && inSelectedStream(row));
     const supported = historyRows.filter(row => row.category === category &&
       (dto.cutoffYear === undefined || row.year === dto.cutoffYear) &&
       (dto.cutoffRound === undefined || row.round === dto.cutoffRound));
     if (!supported.length && !hasLocationSearch) {
-      throw new DomainException('INSUFFICIENT_DATA', `No verified KCET cutoff evidence is available for ${category}${dto.cutoffYear ? `, ${dto.cutoffYear}` : ''}${dto.cutoffRound ? ` Round ${dto.cutoffRound}` : ''}.`, HttpStatus.UNPROCESSABLE_ENTITY);
+      throw new DomainException('INSUFFICIENT_DATA', `No verified KCET cutoff evidence is available for ${category}${dto.cutoffYear ? `, ${dto.cutoffYear}` : ''}${dto.cutoffRound ? ` Round ${dto.cutoffRound}` : ''}${quota ? `, ${quota}` : ''}. Data unavailable for this exact category, round and quota.`, HttpStatus.UNPROCESSABLE_ENTITY);
     }
     const colleges = supported.length ? await this.collegeRepo.findByIds([...new Set(supported.map(row => row.collegeId))]) : [];
     const byId = new Map(colleges.filter(c => c.isVerified !== false && c.status !== 'archived').map(c => [c.id, c]));
     const options = courseOptionsForExam('KCET');
     const chosen = dto.courseSelections ?? [];
-    const discipline = resolveDisciplineOption(dto.discipline!)?.disciplineValue ?? 'Engineering';
     const scholarshipCount = await this.scholarshipService.countMatchingForProfile(category, undefined, 'KCET');
     const results: RankedCollegeResult[] = [];
     for (const row of supported) {
@@ -358,6 +432,7 @@ export class PredictionEngineService {
           openingRank: typeof history.metadata?.openingRank === 'number' && Number.isFinite(history.metadata.openingRank) ? history.metadata.openingRank : null,
           closingRank: history.closingRank, source: history.source, sourceUrl: history.metadata?.sourceUrl,
           sourceCollegeCode: history.metadata?.keaCollegeCode, sourceBranchCode: history.metadata?.keaCourseCode,
+          quota: history.quota ?? null, sourceFile: history.metadata?.sourceFile, sourcePage: history.metadata?.sourcePage,
         }));
       results.push({
         collegeId: college.id, collegeName: college.name, collegeImage: college.bannerImage,
@@ -415,6 +490,10 @@ export class PredictionEngineService {
     return { results: page, page: dto.page, limit: dto.limit, totalPages: Math.max(1, Math.ceil(sorted.length / dto.limit)), totalResults: sorted.length,
       insights: sorted.length ? [`${sorted.filter(item => item.evidenceStatus === 'verified-cutoff').length} options have verified KCET ${category} cutoff evidence for the selected filters. Historical rank fit is not an admission guarantee.${discoveries.length ? ` ${discoveries.length} location/course discovery results have no cutoff evidence.` : ''}`] : ['No KCET college matches the selected course and filters.'],
       locationCollegeDiscoveries: discoveries.length,
+      cutoffBasis: {
+        examCode: 'KCET', year: dto.cutoffYear ?? null, round: dto.cutoffRound ?? null, quota, category, records: supported.length,
+        sourceFiles: [...new Set(supported.map(row => row.metadata?.sourceFile).filter((f): f is string => typeof f === 'string'))],
+      },
       filterDiagnostics: {
         sourceCutoffRecords: historyRows.length,
         afterPreferredCourse: results.length,
@@ -624,7 +703,7 @@ export class PredictionEngineService {
       if (reservations.length > 1) {
         throw new DomainException('VALIDATION_ERROR', 'Select at most one KCET horizontal reservation.', HttpStatus.BAD_REQUEST);
       }
-    } else if (reservations.length > 0) {
+    } else if (reservations.length > 0 && dto.examCode !== 'NEET') {
       throw new DomainException(
         'UNSUPPORTED_FILTER',
         `Horizontal reservation filters are not currently supported for ${dto.examCode}.`,
@@ -659,9 +738,7 @@ export class PredictionEngineService {
       if (dto.cutoffRound === undefined || dto.cutoffYear === undefined) throw new DomainException('VALIDATION_ERROR', 'Select both a cutoff year and counselling round for COMEDK.', HttpStatus.BAD_REQUEST);
     }
 
-    if (dto.examCode === 'NEET' && (!dto.counsellingAuthority?.trim() || !dto.quota?.trim())) {
-      throw new DomainException('VALIDATION_ERROR', 'Select the counselling authority and quota for NEET so cutoffs are compared only within the same counselling pool.', HttpStatus.BAD_REQUEST);
-    }
+    if (dto.examCode === 'NEET') this.validateNeetSeat(dto);
 
     if (dto.examCode === 'KCET') {
       if (dto.cutoffRound === undefined || dto.cutoffYear === undefined) throw new DomainException('VALIDATION_ERROR', 'Select both a cutoff year and counselling round for KCET.', HttpStatus.BAD_REQUEST);
@@ -679,6 +756,48 @@ export class PredictionEngineService {
       if (!dto.courseSelections || dto.courseSelections.length === 0) {
         throw new DomainException('VALIDATION_ERROR', 'Select at least one preferred course.', HttpStatus.BAD_REQUEST);
       }
+    }
+  }
+
+  /**
+   * A NEET request names one KEA seat list: seat type (quota), the category
+   * column that list publishes, an optional Rural / Kannada medium reservation
+   * (Government seats only) and the region (Kalyana Karnataka columns exist
+   * only for Government seats and private GMP seats).
+   */
+  private validateNeetSeat(dto: PredictCollegesDto): void {
+    if (!dto.counsellingAuthority?.trim() || !dto.quota?.trim()) {
+      throw new DomainException('VALIDATION_ERROR', 'Select the counselling authority and quota for NEET so cutoffs are compared only within the same counselling pool.', HttpStatus.BAD_REQUEST);
+    }
+    const quota = Object.keys(NEET_SEAT_TYPE_CATEGORIES).find(q => q.toUpperCase() === dto.quota!.trim().toUpperCase());
+    if (!quota) {
+      throw new DomainException('VALIDATION_ERROR', `"${dto.quota}" is not a KEA NEET seat type. Allowed: ${Object.keys(NEET_SEAT_TYPE_CATEGORIES).join(', ')}.`, HttpStatus.BAD_REQUEST);
+    }
+    dto.quota = quota;
+    const allowed = NEET_SEAT_TYPE_CATEGORIES[quota];
+    if (!allowed.includes(dto.category!)) {
+      throw new DomainException('VALIDATION_ERROR', `"${dto.category}" is not a category of KEA ${quota} seats. Allowed: ${allowed.join(', ')}.`, HttpStatus.BAD_REQUEST);
+    }
+    const reservations = dto.horizontalReservations ?? [];
+    if (reservations.length > 0 && quota !== 'Government') {
+      throw new DomainException('UNSUPPORTED_FILTER', `KEA publishes Rural / Kannada medium columns only for Government seats, not ${quota} seats.`, HttpStatus.BAD_REQUEST);
+    }
+    const unsupported = reservations.filter(value => !NEET_HORIZONTAL_RESERVATIONS.includes(value));
+    if (unsupported.length > 0) {
+      throw new DomainException('UNSUPPORTED_FILTER', `NEET horizontal reservation data is available only for ${NEET_HORIZONTAL_RESERVATIONS.join(' and ')}; unsupported: ${unsupported.join(', ')}.`, HttpStatus.BAD_REQUEST);
+    }
+    if (reservations.length > 1) {
+      throw new DomainException('VALIDATION_ERROR', 'Select at most one NEET horizontal reservation.', HttpStatus.BAD_REQUEST);
+    }
+    if (dto.region !== undefined && dto.region !== null && dto.region !== '') {
+      const region = NEET_REGIONS.find(r => r.toUpperCase() === dto.region!.trim().toUpperCase());
+      if (!region) {
+        throw new DomainException('VALIDATION_ERROR', `"${dto.region}" is not a KEA region. Allowed: ${NEET_REGIONS.join(', ')}.`, HttpStatus.BAD_REQUEST);
+      }
+      if (region === 'Kalyana Karnataka' && !(NEET_KALYANA_KARNATAKA_SEAT_CATEGORIES[quota] ?? []).includes(dto.category!)) {
+        throw new DomainException('VALIDATION_ERROR', `KEA publishes no Kalyana Karnataka column for ${quota} ${dto.category} seats.`, HttpStatus.BAD_REQUEST);
+      }
+      dto.region = region;
     }
   }
 
@@ -882,21 +1001,39 @@ export class PredictionEngineService {
     });
   }
 
+  /**
+   * Default order ("Best rank fit"): the strongest admission chances first.
+   * 1. Admission probability, as the result card shows it: the share of comparable years (latest round in each) whose
+   *    closing rank the student's rank cleared, known only with at least two years; unknown sorts after every known value.
+   * 2. Rank fit in the compared list: a closing rank the student clears comes before one they do not; among those
+   *    cleared, the smallest closing-rank difference (the tightest seat still within reach) first; among those not
+   *    cleared, the one closest to clearing first. A lower closing rank is never better by itself.
+   * 3. More comparable years of evidence, then more matching branches, then name.
+   * The evidence is the exact-comparable history already attached to each branch (exam, category, quota, round, year).
+   */
   private compareHistoricalRankFit(a: RankedCollegeResult, b: RankedCollegeResult): number {
-    const fitA = this.historicalRankFit(a);
-    const fitB = this.historicalRankFit(b);
-    // Branch fit rates are based only on the exact-comparable history
-    // already attached to each branch (exam/category/round/phase).
-    if (fitA.rate !== fitB.rate) return fitB.rate - fitA.rate;
-    if (fitA.years !== fitB.years) return fitB.years - fitA.years;
+    const fit = this.compareBranchFit(this.historicalRankFit(a), this.historicalRankFit(b));
+    if (fit !== 0) return fit;
     const branchesA = a.branches?.length ?? 1;
     const branchesB = b.branches?.length ?? 1;
     if (branchesA !== branchesB) return branchesB - branchesA;
-    if (fitA.margin !== fitB.margin) return fitB.margin - fitA.margin;
     return (a.collegeName || '').localeCompare(b.collegeName || '');
   }
 
-  private historicalRankFit(result: RankedCollegeResult): { rate: number; years: number; margin: number } {
+  private compareBranchFit(a: BranchFit, b: BranchFit): number {
+    if ((a.probability === null) !== (b.probability === null)) return a.probability === null ? 1 : -1;
+    if (a.probability !== null && b.probability !== null && a.probability !== b.probability) return b.probability - a.probability;
+    if ((a.margin === null) !== (b.margin === null)) return a.margin === null ? 1 : -1;
+    if (a.margin !== null && b.margin !== null && a.margin !== b.margin) {
+      const clearedA = a.margin >= 0, clearedB = b.margin >= 0;
+      if (clearedA !== clearedB) return clearedA ? -1 : 1;
+      return Math.abs(a.margin) - Math.abs(b.margin);
+    }
+    return b.years - a.years;
+  }
+
+  /** The best branch of a college (or the single branch result) by the default order. */
+  private historicalRankFit(result: RankedCollegeResult): BranchFit {
     const evidence = result.branches?.length
       ? result.branches.map(branch => ({
         rank: branch.studentRank ?? result.rationale.studentRank,
@@ -904,7 +1041,7 @@ export class PredictionEngineService {
         currentCutoff: branch.previousYearCutoff,
       }))
       : [{ rank: result.rationale.studentRank, cutoffs: result.historicalCutoffs, currentCutoff: result.previousYearCutoff }];
-    const rates = evidence.map(branch => {
+    const fits = evidence.map((branch): BranchFit => {
       const byYear = new Map<number, { closingRank: number; round: number }>();
       for (const cutoff of branch.cutoffs) {
         const current = byYear.get(cutoff.year);
@@ -913,13 +1050,16 @@ export class PredictionEngineService {
         }
       }
       const yearlyCutoffs = [...byYear.values()];
+      const hasCutoff = branch.currentCutoff !== null && branch.currentCutoff !== undefined;
       return {
-        rate: yearlyCutoffs.length ? yearlyCutoffs.filter(item => branch.rank <= item.closingRank).length / yearlyCutoffs.length : -1,
+        // Same rule as the card's "Admission Probability" column (ResultCard admissionFit): two comparable years needed.
+        probability: hasCutoff && yearlyCutoffs.length >= 2
+          ? yearlyCutoffs.filter(item => branch.rank <= item.closingRank).length / yearlyCutoffs.length : null,
         years: yearlyCutoffs.length,
-        margin: branch.currentCutoff == null ? -Infinity : branch.currentCutoff - branch.rank,
+        margin: hasCutoff ? (branch.currentCutoff as number) - branch.rank : null,
       };
-    }).sort((a, b) => b.rate - a.rate || b.years - a.years || b.margin - a.margin);
-    return rates[0] ?? { rate: -1, years: 0, margin: -Infinity };
+    }).sort((x, y) => this.compareBranchFit(x, y));
+    return fits[0] ?? { probability: null, years: 0, margin: null };
   }
 
   // ── Smart insights (deterministic, rule-based) ───────────────────────────

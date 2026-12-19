@@ -77,10 +77,11 @@ describe('course-matcher.util', () => {
       expect(cats).not.toContain('EWS');
     });
 
-    it('NEET includes EWS', () => {
+    it('NEET offers the categories KEA publishes for each seat type, and no EWS column (KEA prints none)', () => {
       const cats = allowedCategoriesForExam('NEET')!;
       expect(cats).toEqual(NEET_CATEGORIES);
-      expect(cats).toContain('EWS');
+      expect(cats).toEqual([...KCET_CATEGORIES, 'GMP', 'OPN', 'OTH', 'NRI']);
+      expect(cats).not.toContain('EWS');
     });
 
     it('COMEDK exposes only the seat types represented in its verified source', () => {

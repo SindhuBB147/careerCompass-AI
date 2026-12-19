@@ -19,6 +19,22 @@ export class CutoffQueryDto {
   @IsOptional() @IsIn(['asc', 'desc']) sortOrder: 'asc' | 'desc' = 'desc';
 }
 
+export class CutoffRecordQueryDto {
+  @IsOptional() @IsString() examCode?: string;
+  @IsOptional() @Type(() => Number) @IsInt() year?: number;
+  @IsOptional() @Type(() => Number) @IsInt() round?: number;
+  @IsOptional() @IsString() collegeId?: string;
+  @IsOptional() @IsString() courseId?: string;
+  @IsOptional() @IsString() category?: string;
+  /** Exact quota, or "__none__" for records stored without one. */
+  @IsOptional() @IsString() quota?: string;
+  @IsOptional() @IsIn(CUTOFF_STATUSES) status?: CutoffStatus;
+  @IsOptional() @IsString() importId?: string;
+  @IsOptional() @IsString() search?: string;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) page?: number;
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) limit?: number;
+}
+
 export class CutoffTrendQueryDto {
   @IsString() courseId: string;
   @IsString() examCode: string;

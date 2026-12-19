@@ -4,26 +4,79 @@
     {
       "name": "web",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "dev", "--prefix", "apps/web"],
+      "runtimeArgs": [
+        "run",
+        "dev",
+        "--prefix",
+        "apps/web"
+      ],
       "port": 3001
     },
     {
       "name": "api",
       "runtimeExecutable": "npm",
-      "runtimeArgs": ["run", "start:dev", "--prefix", "apps/api"],
+      "runtimeArgs": [
+        "run",
+        "start:dev",
+        "--prefix",
+        "apps/api"
+      ],
       "port": 3000
+    },
+    {
+      "name": "api-local-audit",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd apps/api && PORT=3000 MONGO_URI=mongodb://127.0.0.1:27017/career-compass-audit npm run start:dev"
+      ],
+      "port": 3000,
+      "autoPort": false
     },
     {
       "name": "api-audit",
       "runtimeExecutable": "bash",
-      "runtimeArgs": ["-c", "cd apps/api && PORT=3005 MONGO_URI=mongodb://127.0.0.1:27017/career-compass-audit npx ts-node --transpile-only -r tsconfig-paths/register src/main.ts"],
+      "runtimeArgs": [
+        "-c",
+        "cd apps/api && PORT=3005 MONGO_URI=mongodb://127.0.0.1:27017/career-compass-audit npx ts-node --transpile-only -r tsconfig-paths/register src/main.ts"
+      ],
       "port": 3005
     },
     {
       "name": "ai-service",
       "runtimeExecutable": "bash",
-      "runtimeArgs": ["-c", "cd apps/ai-service && ./.venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000"],
+      "runtimeArgs": [
+        "-c",
+        "cd apps/ai-service && ./.venv/bin/uvicorn main:app --host 0.0.0.0 --port 8000"
+      ],
       "port": 8000
+    },
+    {
+      "name": "web-audit",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd apps/web && NEXT_PUBLIC_API_URL=http://localhost:3005/api/v1 npx next dev -p 3007"
+      ],
+      "port": 3007
+    },
+    {
+      "name": "web-audit-alt",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd apps/web && NEXT_PUBLIC_API_URL=http://localhost:3006/api/v1 npx next dev -p 3008"
+      ],
+      "port": 3008
+    },
+    {
+      "name": "api-audit-alt",
+      "runtimeExecutable": "bash",
+      "runtimeArgs": [
+        "-c",
+        "cd apps/api && PORT=3006 MONGO_URI=mongodb://127.0.0.1:27017/career-compass-audit npx ts-node --transpile-only -r tsconfig-paths/register src/main.ts"
+      ],
+      "port": 3006
     }
   ]
 }

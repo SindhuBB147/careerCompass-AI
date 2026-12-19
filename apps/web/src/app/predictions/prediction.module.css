@@ -222,12 +222,19 @@
 
 /* ─── Filters bar ─────────────────────────────────────────────────────────── */
 
+/* Compact bar: only as tall as its controls (the shared card style pads 32px). */
+.filtersPanel.filtersPanel {
+  padding: 8px 10px 8px 12px !important;
+  border-radius: 16px !important;
+}
+
 .filtersTopBar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 10px;
+  min-width: 0;
 }
 
 .filtersToggle {
@@ -275,6 +282,13 @@
 
 .sortControl select {
   min-width: 0;
+  width: auto;
+  max-width: min(420px, 100%);
+  padding: 6px 30px 6px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
 }
 
 .filtersBody {
@@ -292,7 +306,27 @@
 .filtersBodyInner {
   overflow: hidden;
   min-height: 0;
-  padding-top: 14px;
+  padding-top: 0;
+  transition: padding-top 0.28s ease;
+}
+
+/* The space above the filter fields exists only while they are shown. */
+.filtersBodyExpanded .filtersBodyInner {
+  padding-top: 10px;
+}
+
+.filtersBody .filterSectionBody {
+  gap: 8px 10px;
+}
+
+.filtersBody :global(.input-editorial) {
+  padding: 7px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.filtersBody .fieldLabel {
+  margin-bottom: 3px;
 }
 
 .filterSectionBody {
@@ -307,7 +341,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-top: 4px;
+  padding-top: 8px;
 }
 
 .filterTools,
@@ -329,108 +363,97 @@
   padding: 0 !important;
   overflow: hidden;
   border-radius: 20px !important;
+  /* The header lays itself out from the card's own width, not the viewport. */
+  container-name: result-card;
+  container-type: inline-size;
 }
 
 .resultCard h3 {
   overflow-wrap: anywhere;
 }
 
-/* ── Banner / Hero Image ── */
-
-.resultCardBanner {
-  position: relative;
-  height: 190px;
-  overflow: hidden;
-  flex-shrink: 0;
-}
-
-.resultCardBannerImg {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-  transition: transform 0.4s cubic-bezier(0.16, 1, 0.3, 1);
-}
-
-.resultCard:hover .resultCardBannerImg {
-  transform: scale(1.03);
-}
-
-.resultCardBannerOverlay {
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    to bottom,
-    rgba(0, 0, 0, 0.08) 0%,
-    rgba(0, 0, 0, 0.0) 30%,
-    rgba(0, 0, 0, 0.55) 100%
-  );
-}
-
-/* ── NIRF rank badge — top-left of image ── */
-
-.resultCardNirfBadgeWrap {
-  position: absolute;
-  top: 14px;
-  left: 14px;
-  z-index: 2;
-}
-
-.nirfBadgeRanked {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 5px 11px;
-  border-radius: 999px;
-  background: rgba(10, 10, 10, 0.82);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  color: #fff;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.03em;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.3);
-}
-
-.nirfBadgeUnranked {
-  display: inline-flex;
-  align-items: center;
-  padding: 5px 11px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(6px);
-  -webkit-backdrop-filter: blur(6px);
-  color: #444;
-  font-size: 11px;
-  font-weight: 600;
-  border: 1px solid rgba(0, 0, 0, 0.1);
-}
-
 /* ── Card Body ── */
 
 .resultCardBody {
   display: grid;
-  gap: 14px;
-  padding: 18px 20px 20px;
+  gap: 12px;
+  padding: 16px 18px;
 }
 
-/* ── College Identity Block ── */
+/* ── Compact college header ──
+   Narrow cards (phones): thumbnail + identity, then tags with Compare beside them.
+   Medium cards (520–679px): Compare top-right, tags under the name.
+   Wide cards (tablet, desktop): one row — thumbnail · identity · tags · Compare. */
 
 .resultHeading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-areas:
+    'thumb identity identity'
+    'tags  tags     compare';
+  align-items: center;
+  gap: 10px 12px;
   min-width: 0;
+}
+
+.resultThumb {
+  grid-area: thumb;
+  align-self: start;
+  box-sizing: border-box;
+  width: 52px;
+  aspect-ratio: 1 / 1;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: 12px;
+  background: var(--bg-main);
+}
+
+.resultThumbImg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
 }
 
 .resultIdentity {
+  grid-area: identity;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
   min-width: 0;
-  flex: 1 1 0;
+}
+
+/* ── NIRF rank badge — just above the college name ── */
+
+.nirfBadgeRanked,
+.nirfBadgeUnranked {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.nirfBadgeRanked {
+  background: rgba(10, 10, 10, 0.88);
+  color: #fff;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.nirfBadgeUnranked {
+  background: var(--bg-main);
+  color: var(--text-secondary);
+  font-weight: 600;
+  border: 1px solid var(--border-color);
 }
 
 .resultCollegeName {
-  margin: 0 0 4px;
+  margin: 0;
   font-size: 17px;
   line-height: 1.3;
   color: var(--text-primary);
@@ -443,7 +466,6 @@
   color: var(--text-muted);
   font-size: 12px;
   overflow-wrap: anywhere;
-  margin-bottom: 8px;
 }
 
 .locationPin {
@@ -452,20 +474,73 @@
 }
 
 .resultTags {
+  grid-area: tags;
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
 }
 
 .compareControl {
+  grid-area: compare;
+  align-self: start;
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  flex: 0 0 auto;
   color: var(--text-muted);
   font-size: 12px;
+  white-space: nowrap;
   cursor: pointer;
-  padding-top: 2px;
+  padding-top: 4px;
+}
+
+@container result-card (min-width: 520px) {
+  .resultHeading {
+    grid-template-areas:
+      'thumb identity compare'
+      'thumb tags     tags';
+    column-gap: 14px;
+    row-gap: 8px;
+  }
+
+  .resultThumb {
+    width: 64px;
+  }
+
+  .compareControl {
+    padding-top: 0;
+  }
+}
+
+@container result-card (min-width: 680px) {
+  .resultHeading {
+    grid-template-columns: auto minmax(0, 1fr) auto auto;
+    grid-template-areas: 'thumb identity tags compare';
+  }
+
+  .resultThumb {
+    align-self: center;
+  }
+
+  /* Tags may wrap onto a second line so the college name keeps its width. */
+  .resultTags {
+    justify-content: flex-end;
+    max-width: 210px;
+  }
+
+  .compareControl {
+    align-self: center;
+    padding-left: 14px;
+    border-left: 1px solid var(--border-color);
+    min-height: 28px;
+  }
+}
+
+@container result-card (min-width: 860px) {
+  .resultTags {
+    flex-wrap: nowrap;
+    max-width: none;
+  }
 }
 
 /* ─── Branch-wise prediction table ───────────────────────────────────────── */
@@ -482,7 +557,7 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 10px 14px 8px;
+  padding: 8px 12px 7px;
   border-bottom: 1px solid var(--border-color);
   background: var(--bg-main, #f8f9fa);
   border-radius: 14px 14px 0 0;
@@ -511,7 +586,7 @@
 
 .branchTable th {
   text-align: left;
-  padding: 8px 14px;
+  padding: 7px 12px;
   color: var(--text-muted);
   font-size: 11px;
   font-weight: 600;
@@ -521,7 +596,7 @@
 }
 
 .branchTable td {
-  padding: 10px 14px;
+  padding: 8px 12px;
   vertical-align: middle;
   border-bottom: 1px solid var(--border-color);
   overflow-wrap: anywhere;
@@ -574,7 +649,7 @@
   display: inline-flex;
   align-items: center;
   white-space: nowrap;
-  padding: 4px 10px;
+  padding: 3px 10px;
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
@@ -642,7 +717,7 @@
 }
 
 .branchDetailInner {
-  padding: 10px 14px 12px;
+  padding: 9px 12px 10px;
   background: rgba(45, 110, 163, 0.03);
   border-top: 1px solid rgba(45, 110, 163, 0.1);
 }
@@ -676,7 +751,7 @@
 
 .probabilityNote {
   margin: 0;
-  padding: 8px 14px 10px;
+  padding: 7px 12px 8px;
   color: var(--text-muted);
   font-size: 10px;
   line-height: 1.5;
@@ -708,7 +783,6 @@
   min-width: 0;
   border-top: 1px solid var(--border-color);
   padding-top: 10px;
-  margin-top: 4px;
 }
 
 .resultSummary {
@@ -807,6 +881,40 @@
     grid-template-columns: minmax(320px, 0.78fr) minmax(0, 1.5fr);
     gap: 20px;
   }
+
+  /* Student Details stays beside the results while they scroll. The 100px offset clears the sticky site header,
+     as on the other sticky side panels; a panel taller than the viewport scrolls inside itself. */
+  .studentColumn {
+    position: sticky;
+    top: 100px;
+    max-height: calc(100vh - 116px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scrollbar-width: thin;
+    /* Room for the card's hover lift and shadow inside the scroll area. */
+    padding: 6px 6px 0 2px;
+    margin: -6px -6px 0 -2px;
+  }
+
+  /* In the scrolling panel the branch picker opens in the form's flow, so the panel scrolls to it and the sticky
+     Find Colleges button below can never cover its Done button. */
+  .studentColumn .branchPicker {
+    position: relative;
+    top: auto;
+    margin-top: 8px;
+    box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
+    /* Room for the sticky Find Colleges button when the picker is scrolled into view. */
+    scroll-margin-bottom: 72px;
+  }
+
+  /* Find Colleges stays reachable at the bottom of the panel. */
+  .studentColumn .formActions {
+    position: sticky;
+    bottom: 0;
+    z-index: 1;
+    padding: 8px 0 10px;
+    background: var(--bg-main);
+  }
 }
 
 @container prediction (max-width: 700px) {
@@ -820,13 +928,15 @@
     grid-column: auto;
   }
 
-  .filtersTopBar {
-    align-items: stretch;
+  /* Filters stays on the left and Sort By on the right on narrow screens too; the select shrinks. */
+  .sortControl {
+    flex: 1 1 auto;
+    justify-content: flex-end;
   }
 
-  .sortControl {
-    flex: 1 1 100%;
-    justify-content: space-between;
+  .sortControl select {
+    flex: 1 1 auto;
+    max-width: 100%;
   }
 
   .filtersFooter {
@@ -844,15 +954,11 @@
   }
 
   .resultCardBody {
-    padding: 14px 16px 16px;
+    padding: 14px;
   }
 
   .branchDetailList li {
     grid-template-columns: minmax(0, 1fr);
-  }
-
-  .resultCardBanner {
-    height: 160px;
   }
 }
 

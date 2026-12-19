@@ -35,6 +35,27 @@ describe('Prediction ResultCard', () => {
     expect(screen.queryByText(/opening rank/i)).not.toBeInTheDocument();
   });
 
+  it('uses a compact header — one small thumbnail beside the name, NIRF badge, tags and Compare together — instead of a full-width banner', () => {
+    const { container } = render(<ResultCard {...common} examCode="KCET" />);
+    const images = container.querySelectorAll('img');
+    expect(images).toHaveLength(1);
+    expect(images[0]).toHaveAttribute('src', result.collegeImage);
+    const header = container.querySelector('header');
+    expect(header).not.toBeNull();
+    expect(header).toContainElement(images[0]);
+    expect(header).toContainElement(screen.getByRole('heading', { name: result.collegeName }));
+    expect(header).toContainElement(screen.getByText('NIRF #42'));
+    expect(header).toContainElement(screen.getByText('Mysuru'));
+    expect(header).toContainElement(screen.getByText('AICTE Approved'));
+    expect(header).toContainElement(screen.getByRole('checkbox', { name: 'Compare' }));
+    expect(header).not.toContainElement(screen.getByRole('table'));
+  });
+
+  it('falls back to the placeholder thumbnail when the college has no image', () => {
+    const { container } = render(<ResultCard {...common} examCode="KCET" result={{ ...result, collegeImage: undefined }} />);
+    expect(container.querySelector('header img')).toHaveAttribute('src', '/images/college-placeholder.svg');
+  });
+
   it('shows Unranked when NIRF rank is missing, and omits accreditation tags that are unavailable', () => {
     render(<ResultCard {...common} examCode="KCET" result={{ ...result, nirfRank: null, naacGrade: null, aicteApproved: null }} />);
     expect(screen.getByText('Unranked')).toBeInTheDocument();
@@ -98,8 +119,8 @@ describe('Prediction ResultCard', () => {
     expect(screen.getByText('Computer Science and Engineering')).toBeInTheDocument();
     expect(screen.getByText('Information Science and Engineering')).toBeInTheDocument();
     expect(screen.getByText('2 branches')).toBeInTheDocument();
-    // ISE has no cutoff evidence at all -> "—" closing rank, Insufficient data pill.
-    expect(screen.getAllByText('—')).toHaveLength(1);
+    // ISE has no cutoff evidence at all -> "Data unavailable" closing rank, Insufficient data pill.
+    expect(screen.getAllByText('Data unavailable')).toHaveLength(1);
   });
 
   it('retains navigation and compare controls', () => {

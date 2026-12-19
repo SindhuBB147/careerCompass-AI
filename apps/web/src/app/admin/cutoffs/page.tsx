@@ -245,6 +245,8 @@ function CutoffsAdminContent() {
         <button className="admin-tab" data-active={tab === 'conflicts'} onClick={() => setTab('conflicts')}>
           Conflicts {conflicts.length > 0 ? `(${conflicts.length})` : ''}
         </button>
+        <Link className="admin-tab" style={{ textDecoration: 'none' }} href="/admin/cutoffs/pdf-import">Official PDF Import</Link>
+        <Link className="admin-tab" style={{ textDecoration: 'none' }} href="/admin/cutoffs/records">Round-wise Records</Link>
       </div>
 
       {/* 0. DASHBOARD TAB */}

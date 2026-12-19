@@ -63,6 +63,13 @@ export const EXAM_CATEGORIES: Record<string, string[]> = {
     'SCG', 'SCK', 'SCR',
     'STG', 'STK', 'STR',
     'EWS', 'HK', 'SNQ',
+    // Published as columns in KEA's 2026 engineering cutoff PDFs.
+    'GMP', 'NRI', 'OPN', 'OTH',
+    'S1G', 'S1K', 'S1R', 'S2G', 'S2K', 'S2R', 'S3G', 'S3K', 'S3R', 'S4G', 'S4K', 'S4R',
+    // 371(j) Kalyana Karnataka lists publish "H" variants of the same columns.
+    '1H', '1KH', '1RH', '2AH', '2AKH', '2ARH', '2BH', '2BKH', '2BRH', '3AH', '3AKH', '3ARH', '3BH', '3BKH', '3BRH',
+    'GMH', 'GMKH', 'GMPH', 'GMRH', 'S1H', 'S1KH', 'S1RH', 'S2H', 'S2KH', 'S2RH', 'S3H', 'S3KH', 'S3RH', 'S4H', 'S4KH', 'S4RH',
+    'SCH', 'SCKH', 'SCRH', 'STH', 'STKH', 'STRH',
   ],
   // The imported verified COMEDK 2024 source contains both GM and KKR rows.
   COMEDK: ['GM', 'KKR'],
@@ -137,6 +144,86 @@ export class CutoffService implements OnModuleInit {
       .filter(r => r.records >= minRecords)
       .map(r => ({ year: r._id.year, round: r._id.round, records: r.records, colleges: r.colleges.length }))
       .sort((a, b) => b.year - a.year || b.round - a.round);
+  }
+
+  /**
+   * Verified cutoff lists for an exam, one per year + round + quota (seat
+   * type) + stream (Engineering, Pharmacy …), newest first. Lists are never merged across rounds or quotas, so
+   * College Prediction can offer exactly the list it will compare against.
+   */
+  async getVerifiedListCoverage(examCode: string, minRecords = 25) {
+    const rows = await this.cutoffModel.aggregate<{ _id: { year: number; round: number; quota: string | null; stream: string }; records: number; colleges: string[]; categories: string[]; sourceFiles: string[] }>([
+      { $match: { examCode: examCode.toUpperCase(), status: 'verified' } },
+      { $group: {
+        // Records imported before streams were recorded are engineering lists.
+        _id: { year: '$year', round: '$round', quota: { $ifNull: ['$quota', null] }, stream: { $ifNull: ['$metadata.stream', 'Engineering'] } },
+        records: { $sum: 1 }, colleges: { $addToSet: '$collegeId' }, categories: { $addToSet: '$category' }, sourceFiles: { $addToSet: '$metadata.sourceFile' },
+      } },
+    ]).exec();
+    return rows
+      .filter(r => r.records >= minRecords)
+      .map(r => ({
+        year: r._id.year, round: r._id.round, quota: r._id.quota, stream: r._id.stream, records: r.records, colleges: r.colleges.length,
+        categories: r.categories.filter(Boolean).sort(), sourceFiles: r.sourceFiles.filter(Boolean).sort(),
+      }))
+      .sort((a, b) => b.year - a.year || b.round - a.round || String(a.quota ?? '').localeCompare(String(b.quota ?? '')));
+  }
+
+  /** Admin browse of stored cutoffs, filtered round-wise. Rounds and quotas are never merged. */
+  async listRecords(q: { examCode?: string; year?: number; round?: number; collegeId?: string; courseId?: string; category?: string; quota?: string; status?: string; importId?: string; search?: string; page?: number; limit?: number }): Promise<{ results: Array<Record<string, any>>; total: number; page: number; limit: number; totalPages: number }> {
+    const filter: Record<string, any> = {};
+    if (q.examCode) filter.examCode = q.examCode.toUpperCase();
+    if (q.year) filter.year = Number(q.year);
+    if (q.round) filter.round = Number(q.round);
+    if (q.collegeId) filter.collegeId = q.collegeId;
+    if (q.courseId) filter.courseId = q.courseId;
+    if (q.category) filter.category = q.category;
+    if (q.quota) filter.quota = q.quota === '__none__' ? null : q.quota;
+    filter.status = q.status ? q.status : { $ne: 'archived' };
+    if (q.importId) filter['metadata.importId'] = q.importId;
+    if (q.search?.trim()) {
+      const re = new RegExp(escapeRegExp(q.search.trim()), 'i');
+      filter.$or = [{ courseName: re }, { branch: re }, { courseId: re }, { 'metadata.keaCollegeName': re }, { 'metadata.keaCollegeCode': re }];
+    }
+    const page = Math.max(1, Number(q.page) || 1);
+    const limit = Math.max(1, Math.min(200, Number(q.limit) || 50));
+    const [results, total] = await Promise.all([
+      this.cutoffModel.find(filter).sort({ year: -1, round: 1, collegeId: 1, courseId: 1, category: 1 }).skip((page - 1) * limit).limit(limit).lean().exec(),
+      this.cutoffModel.countDocuments(filter).exec(),
+    ]);
+    const colleges = await this.collegeRepo.findByIds([...new Set(results.map(r => r.collegeId))]);
+    const names = new Map(colleges.map(c => [c.id, c.name]));
+    return {
+      results: results.map(r => ({ ...(r as Record<string, any>), collegeName: names.get(r.collegeId) ?? null })),
+      total, page, limit, totalPages: Math.ceil(total / limit) || 1,
+    };
+  }
+
+  async recordFacets(q: { examCode?: string; year?: number; round?: number; collegeId?: string }) {
+    const match: Record<string, any> = { status: { $ne: 'archived' } };
+    if (q.examCode) match.examCode = q.examCode.toUpperCase();
+    const scoped = { ...match, ...(q.year ? { year: Number(q.year) } : {}), ...(q.round ? { round: Number(q.round) } : {}) };
+    const [exams, years, rounds, quotas, categories, collegeIds, courses] = await Promise.all([
+      this.cutoffModel.distinct('examCode', { status: { $ne: 'archived' } }).exec(),
+      this.cutoffModel.distinct('year', match).exec(),
+      this.cutoffModel.distinct('round', { ...match, ...(q.year ? { year: Number(q.year) } : {}) }).exec(),
+      this.cutoffModel.distinct('quota', scoped).exec(),
+      this.cutoffModel.distinct('category', scoped).exec(),
+      this.cutoffModel.distinct('collegeId', scoped).exec(),
+      q.collegeId
+        ? this.cutoffModel.aggregate([{ $match: { ...scoped, collegeId: q.collegeId } }, { $group: { _id: '$courseId', name: { $first: '$courseName' } } }, { $sort: { name: 1 } }]).exec()
+        : Promise.resolve([]),
+    ]);
+    const colleges = await this.collegeRepo.findByIds(collegeIds as string[]);
+    return {
+      exams: (exams as string[]).sort(),
+      years: (years as number[]).sort((a, b) => b - a),
+      rounds: (rounds as number[]).sort((a, b) => a - b),
+      quotas: (quotas as Array<string | null>).map(v => v ?? null),
+      categories: (categories as string[]).sort(),
+      colleges: colleges.map(c => ({ id: c.id, name: c.name, code: c.collegeId ?? null })).sort((a, b) => a.name.localeCompare(b.name)),
+      courses: (courses as Array<{ _id: string; name?: string }>).map(c => ({ id: c._id, name: c.name ?? c._id })),
+    };
   }
 
   async findVerifiedCutoffs(examCode: string, filters: { category?: string; year?: number; round?: number } = {}): Promise<CutoffDocument[]> {

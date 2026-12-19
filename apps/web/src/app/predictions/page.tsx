@@ -178,6 +178,13 @@ export default function PredictionsPage() {
               </div>
               {compareIds.length > 0 && <button type="button" onClick={() => setShowCompare(true)} className="btn-editorial-secondary" style={{ padding: '7px 12px', fontSize: '12px' }}>Compare ({compareIds.length})</button>}
             </div>
+            {response.cutoffBasis && <p role="note" style={{ fontSize: '12px', color: 'var(--text-muted)', margin: 0 }}>
+              Compared against {response.cutoffBasis.examCode} {response.cutoffBasis.year ?? 'all years'}{response.cutoffBasis.round ? ` Round ${response.cutoffBasis.round}` : ', all rounds'} · {response.cutoffBasis.quota ?? 'quota not recorded'} · {response.cutoffBasis.category} closing ranks
+              ({response.cutoffBasis.records.toLocaleString('en-IN')} verified record{response.cutoffBasis.records === 1 ? '' : 's'}{response.cutoffBasis.sourceFiles.length ? `; source: ${response.cutoffBasis.sourceFiles.slice(0, 3).join(', ')}${response.cutoffBasis.sourceFiles.length > 3 ? ` and ${response.cutoffBasis.sourceFiles.length - 3} more` : ''}` : ''}).
+            </p>}
+            {response.cutoffBasis && response.cutoffBasis.records === 0 && <div role="alert" className="card-editorial" style={{ padding: '12px 14px', fontSize: '13px', color: '#B3261E' }}>
+              No verified {response.cutoffBasis.examCode} cutoff data matches {response.cutoffBasis.year ?? 'any year'}{response.cutoffBasis.round ? ` Round ${response.cutoffBasis.round}` : ''} · {response.cutoffBasis.quota ?? 'this quota'} · {response.cutoffBasis.category} for the selected courses. No other year is substituted: choose another year, seat type or category.
+            </div>}
             {response.insights.length > 0 && <InsightsPanel insights={response.insights} />}
             {displayResults.length === 0 ? <div className="card-editorial" style={{ padding: '18px', display: 'grid', gap: '10px' }}>
               <h2 className="font-serif" style={{ fontSize: '17px', margin: 0 }}>No matching colleges</h2>

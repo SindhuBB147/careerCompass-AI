@@ -64,46 +64,43 @@ export function ResultCard({ result, examCode, selected, onToggleCompare, compar
 
   return (
     <article className={`card-editorial ${styles.resultCard}`}>
-      {/* ── College Header: Banner Image with NIRF Badge ── */}
-      <div className={styles.resultCardBanner}>
-        <img
-          src={collegeImageSrc(result.collegeImage)}
-          onError={onCollegeImageError}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          className={styles.resultCardBannerImg}
-        />
-        <div className={styles.resultCardBannerOverlay} />
-        <div className={styles.resultCardNirfBadgeWrap}>
-          <span className={result.nirfRank ? styles.nirfBadgeRanked : styles.nirfBadgeUnranked}>
-            {result.nirfRank ? `NIRF #${result.nirfRank}` : 'Unranked'}
-          </span>
-        </div>
-      </div>
-
-      {/* ── College Identity ── */}
       <div className={styles.resultCardBody}>
-        <div className={styles.resultHeading}>
+        {/* ── Compact college header: thumbnail · NIRF + name + location · tags · compare ── */}
+        <header className={styles.resultHeading}>
+          <div className={styles.resultThumb}>
+            <img
+              src={collegeImageSrc(result.collegeImage)}
+              onError={onCollegeImageError}
+              alt=""
+              width={64}
+              height={64}
+              loading="lazy"
+              decoding="async"
+              className={styles.resultThumbImg}
+            />
+          </div>
           <div className={styles.resultIdentity}>
+            <span className={result.nirfRank ? styles.nirfBadgeRanked : styles.nirfBadgeUnranked}>
+              {result.nirfRank ? `NIRF #${result.nirfRank}` : 'Unranked'}
+            </span>
             <h3 className={`font-serif ${styles.resultCollegeName}`}>{result.collegeName}</h3>
             <div className={styles.resultLocation}>
               <span className={styles.locationPin} aria-hidden="true">📍</span>
               {location}
             </div>
-            {(result.collegeType || result.naacGrade || result.aicteApproved) && (
-              <div className={styles.resultTags}>
-                {result.collegeType && <span className="colleges-badge colleges-badge-light">{result.collegeType}</span>}
-                {result.naacGrade && <span className="colleges-badge colleges-badge-light" title={result.naacGrade}>NAAC {result.naacGrade}</span>}
-                {result.aicteApproved === true && <span className="colleges-badge colleges-badge-light">AICTE Approved</span>}
-              </div>
-            )}
           </div>
+          {(result.collegeType || result.naacGrade || result.aicteApproved) && (
+            <div className={styles.resultTags}>
+              {result.collegeType && <span className="colleges-badge colleges-badge-light">{result.collegeType}</span>}
+              {result.naacGrade && <span className="colleges-badge colleges-badge-light" title={result.naacGrade}>NAAC {result.naacGrade}</span>}
+              {result.aicteApproved === true && <span className="colleges-badge colleges-badge-light">AICTE Approved</span>}
+            </div>
+          )}
           <label className={styles.compareControl}>
             <input type="checkbox" checked={selected} disabled={compareDisabled && !selected} onChange={() => onToggleCompare(result.collegeId)} />
             Compare
           </label>
-        </div>
+        </header>
 
         {result.evidenceStatus === 'unavailable' && <p role="status" className={styles.noEvidence}>
           College found at this location; verified cutoff evidence is unavailable for the selected filters.
@@ -135,7 +132,7 @@ export function ResultCard({ result, examCode, selected, onToggleCompare, compar
                       <td className={styles.branchNameCell}>{branch.courseName}</td>
                       <td className={styles.closingRankCell}>
                         {branch.previousYearCutoff == null
-                          ? <span className={styles.rankUnavailable}>—</span>
+                          ? <span className={styles.rankUnavailable}>Data unavailable</span>
                           : <span className={styles.rankValue}>#{branch.previousYearCutoff.toLocaleString('en-IN')}</span>}
                       </td>
                       <td>
@@ -164,7 +161,9 @@ export function ResultCard({ result, examCode, selected, onToggleCompare, compar
                             {branch.historicalCutoffs.map(cutoff => <li key={[cutoff.year, cutoff.round, cutoff.phase ?? '', cutoff.category, cutoff.sourceBranchCode ?? '', cutoff.closingRank].join(':')}>
                               <span>{cutoff.year} · Round {cutoff.round}{cutoff.phase ? ` · Phase ${cutoff.phase}` : ''}</span>
                               <span>{examCode === 'COMEDK' ? 'Seat type' : 'Category'}: {cutoff.category}</span>
+                              {cutoff.quota && <span>{cutoff.quota}</span>}
                               <span>Closing #{cutoff.closingRank.toLocaleString('en-IN')}</span>
+                              {cutoff.sourceFile && <span>{cutoff.sourceFile}{cutoff.sourcePage ? `, p${cutoff.sourcePage}` : ''}</span>}
                             </li>)}
                           </ul>
                         </div>
