@@ -25,12 +25,12 @@ export class WishlistListItemRepository {
     return this.model.findOneAndDelete({ listId, collegeId }).exec();
   }
 
-  removeAllForCollege(userId: string, collegeId: string) {
-    return this.model.deleteMany({ userId, collegeId }).exec();
+  async removeAllForCollege(userId: string, collegeId: string): Promise<void> {
+    await this.model.deleteMany({ userId, collegeId }).exec();
   }
 
-  removeAllForList(listId: string) {
-    return this.model.deleteMany({ listId }).exec();
+  async removeAllForList(listId: string): Promise<void> {
+    await this.model.deleteMany({ listId }).exec();
   }
 
   countForList(listId: string) { return this.model.countDocuments({ listId }).exec(); }

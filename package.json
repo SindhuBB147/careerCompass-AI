@@ -11,5 +11,11 @@
   },
   "devDependencies": {
     "next": "^14.1.0"
+  },
+  "overrides": {
+    "@nestjs/core": "^10.4.22",
+    "@nestjs/common": "^10.4.22",
+    "@nestjs/platform-express": "^10.4.22",
+    "@nestjs/throttler": "^5.1.2"
   }
 }

@@ -22,8 +22,8 @@ export class RecentlyViewedRepository {
     await this.trim(userId);
   }
 
-  clear(userId: string) {
-    return this.model.deleteMany({ userId }).exec();
+  async clear(userId: string): Promise<void> {
+    await this.model.deleteMany({ userId }).exec();
   }
 
   /** Keeps only the most recent MAX_HISTORY_PER_USER rows per user. */
