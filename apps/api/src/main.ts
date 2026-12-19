@@ -24,6 +24,12 @@ async function bootstrap() {
       forbidNonWhitelisted: false, // allows unknown query params (e.g., page/limit)
       transform: true,       // converts plain objects to DTO class instances
       transformOptions: { enableImplicitConversion: true },
+      // Pass explicitly so ValidationPipe resolves them from apps/api even when
+      // @nestjs/common is hoisted to the workspace root node_modules.
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      validatorPackage: require('class-validator'),
+      // eslint-disable-next-line @typescript-eslint/no-var-requires
+      transformerPackage: require('class-transformer'),
     }),
   );
 
