@@ -1,6 +1,5 @@
 import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import JSZip from 'jszip';
-import { PDFParse } from 'pdf-parse';
 import { DomainException } from '../../../common/filters/domain.exception';
 import { AttachmentKind } from '../models/ai-conversation-attachment.model';
 
@@ -176,6 +175,10 @@ export class AttachmentTextExtractorService {
   }
 
   private async extractPdf(buffer: Buffer): Promise<{ text: string; pageCount: number }> {
+    // Lazy-loaded so pdf-parse's optional native @napi-rs/canvas binding
+    // never blocks server startup on platforms without its native binary.
+    // eslint-disable-next-line @typescript-eslint/no-var-requires
+    const { PDFParse } = require('pdf-parse') as typeof import('pdf-parse');
     // pdf.js may transfer (detach) the bytes it is given, so pass a copy.
     const parser = new PDFParse({ data: new Uint8Array(buffer), verbosity: 0 });
     try {

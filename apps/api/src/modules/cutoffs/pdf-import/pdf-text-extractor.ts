@@ -3,7 +3,6 @@ import { mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { PDFParse } from 'pdf-parse';
 import { PdfPageText, PdfTextDocument, PdfTextItem } from './pdf-layout.types';
 
 const execFileAsync = promisify(execFile);
@@ -39,6 +38,10 @@ function multiply(m1: Matrix, m2: Matrix): Matrix {
  * scanned PDF is never half-imported.
  */
 export async function extractPdfText(buffer: Buffer, opts: { allowOcr?: boolean } = {}): Promise<PdfTextDocument> {
+  // Lazy-loaded so pdf-parse's optional native @napi-rs/canvas binding
+  // never blocks server startup on platforms without its native binary.
+  // eslint-disable-next-line @typescript-eslint/no-var-requires
+  const { PDFParse } = require('pdf-parse') as typeof import('pdf-parse');
   // pdf.js may detach the bytes it is given, so pass a copy.
   const parser = new PDFParse({ data: new Uint8Array(buffer), verbosity: 0 });
   const pages: PdfPageText[] = [];
