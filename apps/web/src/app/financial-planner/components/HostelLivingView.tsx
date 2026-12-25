@@ -54,11 +54,15 @@ export function HostelLivingView({ selection }: { selection: PlannerSelection })
           <>
             <div className="colleges-stat-grid-2">
               <div className="colleges-stat-box">
-                <span className="colleges-stat-box-label">Hostel Fee / Year</span>
+                <span className="colleges-stat-box-label">
+                  Hostel Fee / Year {result.dbHostelInfo.hostelFeeEstimated ? '(Est.)' : ''}
+                </span>
                 <div className="font-serif colleges-stat-box-value">{formatRupee(result.dbHostelInfo.hostelFeePerYear)}</div>
               </div>
               <div className="colleges-stat-box">
-                <span className="colleges-stat-box-label">Mess Fee / Year</span>
+                <span className="colleges-stat-box-label">
+                  Mess Fee / Year {result.dbHostelInfo.messFeeEstimated ? '(Est.)' : ''}
+                </span>
                 <div className="font-serif colleges-stat-box-value">{formatRupee(result.dbHostelInfo.messFeePerYear)}</div>
               </div>
             </div>

@@ -103,6 +103,8 @@ describe('counsellor slot extraction', () => {
       ['What is the difference between CSE and ISE?', 'general'],
       ['Explain ECE vs EEE branches', 'general'],
       ['How do I prepare for interviews?', 'general'],
+      ['What was the KCET closing rank for CSE at RV College of Engineering for GM?', 'general'],
+      ['What is the cutoff for BMSCE ISE?', 'general'],
     ])('"%s" → %s', (q, expected) => {
       expect(intent(q)).toBe(expected);
     });

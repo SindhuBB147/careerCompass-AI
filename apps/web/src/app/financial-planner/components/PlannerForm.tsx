@@ -66,7 +66,7 @@ export function PlannerForm({
   const pickCourse = (courseId: string) => {
     const course = selectedCollege?.courses.find(c => c.courseId === courseId);
     if (!course) return;
-    onChange({ courseId: course.courseId, courseName: course.name, durationYears: course.durationYears });
+    onChange({ courseId: course.courseId, courseName: course.name, durationYears: course.durationYears ?? 4 });
   };
 
   return (
@@ -102,7 +102,7 @@ export function PlannerForm({
           <label className="colleges-filter-label" style={{ display: 'block', marginBottom: '6px' }}>Course</label>
           <select className="input-editorial" value={selection.courseId} onChange={e => pickCourse(e.target.value)}>
             {selectedCollege.courses.map(c => (
-              <option key={c.courseId} value={c.courseId}>{c.name} ({c.durationYears} yrs)</option>
+              <option key={c.courseId} value={c.courseId}>{c.name} ({c.durationYears ?? 4} yrs)</option>
             ))}
           </select>
         </div>
@@ -110,7 +110,17 @@ export function PlannerForm({
 
       <div>
         <label className="colleges-filter-checkbox" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-          <input type="checkbox" checked={selection.hostelRequired} onChange={e => onChange({ hostelRequired: e.target.checked })} />
+          <input
+            type="checkbox"
+            checked={selection.hostelRequired}
+            onChange={e => {
+              const checked = e.target.checked;
+              onChange({
+                hostelRequired: checked,
+                accommodationType: checked ? 'hostel' : (selection.accommodationType === 'hostel' ? 'pg' : selection.accommodationType),
+              });
+            }}
+          />
           I will need hostel accommodation
         </label>
       </div>

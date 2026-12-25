@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { CollegeService } from '../../colleges/services/college.service';
 import { HostelLivingRequestDto } from '../dto/hostel-living.dto';
-import { estimateLivingCost, LivingCostBreakdown } from '../utils/living-cost.util';
+import { estimateLivingCost, LivingCostBreakdown, resolveCityTier } from '../utils/living-cost.util';
+import { CITY_COST_TIERS } from '../utils/financial-config';
 
 export interface DbHostelInfo {
   boysHostel: boolean;
@@ -12,6 +13,8 @@ export interface DbHostelInfo {
   amenities: string[];
   hostelFeePerYear: number;
   messFeePerYear: number;
+  hostelFeeEstimated?: boolean;
+  messFeeEstimated?: boolean;
 }
 
 export interface HostelLivingResult {
@@ -32,9 +35,12 @@ export class HostelLivingService {
     if (dto.collegeId) {
       const college = await this.collegeService.getDetail(dto.collegeId);
       city = college.city;
+      const tier = CITY_COST_TIERS[resolveCityTier(city)];
       const hostelInfo = (college as any).hostelInfo;
       const feeBreakdown = (college as any).feeBreakdown;
       if (hostelInfo) {
+        const dbHostelFee = feeBreakdown?.hostelFee ?? 0;
+        const dbMessFee = feeBreakdown?.messFee ?? 0;
         dbHostelInfo = {
           boysHostel: hostelInfo.boysHostel,
           girlsHostel: hostelInfo.girlsHostel,
@@ -42,8 +48,10 @@ export class HostelLivingService {
           roomTypes: hostelInfo.roomTypes ?? [],
           messDetails: hostelInfo.messDetails,
           amenities: hostelInfo.amenities ?? [],
-          hostelFeePerYear: feeBreakdown?.hostelFee ?? 0,
-          messFeePerYear: feeBreakdown?.messFee ?? 0,
+          hostelFeePerYear: dbHostelFee > 0 ? dbHostelFee : tier.hostelMonthly * 12,
+          messFeePerYear: dbMessFee > 0 ? dbMessFee : tier.foodMessMonthly * 12,
+          hostelFeeEstimated: !(dbHostelFee > 0),
+          messFeeEstimated: !(dbMessFee > 0),
         };
       }
     }

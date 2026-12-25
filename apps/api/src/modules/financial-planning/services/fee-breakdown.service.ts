@@ -3,7 +3,8 @@ import { CollegeService } from '../../colleges/services/college.service';
 import { CourseNotFoundException } from '../../colleges/colleges.exceptions';
 import { FeeBreakdownRequestDto } from '../dto/fee-breakdown.dto';
 import { decomposeFeeIntoLineItems, ProgramFeeBreakdown } from '../utils/fee-breakdown.util';
-import { estimateLivingCost } from '../utils/living-cost.util';
+import { estimateLivingCost, resolveCityTier } from '../utils/living-cost.util';
+import { CITY_COST_TIERS, estimateAcademicFeePerYear, inferDurationYears } from '../utils/financial-config';
 
 @Injectable()
 export class FeeBreakdownService {
@@ -14,9 +15,25 @@ export class FeeBreakdownService {
     const course = college.courses.find((c: any) => c.courseId === dto.courseId.toUpperCase());
     if (!course) throw new CourseNotFoundException();
 
-    const academicFeePerYear = course.feePerYear ?? (college as any).feeBreakdown?.tuitionFee ?? 0;
-    const hostelFeePerYear = (college as any).feeBreakdown?.hostelFee ?? 0;
-    const messFeePerYear = (college as any).feeBreakdown?.messFee ?? 0;
+    const dbFee = (course as any).feePerYear
+      || (college as any).feeBreakdown?.tuitionFee
+      || (college as any).feeBreakdown?.totalAnnualFee
+      || 0;
+    const academicFeePerYear = dbFee > 0
+      ? dbFee
+      : estimateAcademicFeePerYear({
+          collegeType: (college as any).collegeType,
+          degreeType: (course as any).degreeType,
+          courseName: (course as any).name,
+        });
+
+    const tier = CITY_COST_TIERS[resolveCityTier(college.city)];
+    const dbHostelFee = (college as any).feeBreakdown?.hostelFee ?? 0;
+    const dbMessFee = (college as any).feeBreakdown?.messFee ?? 0;
+    const hostelFeeEstimated = dto.hostelRequired && !(dbHostelFee > 0);
+    const messFeeEstimated = dto.hostelRequired && !(dbMessFee > 0);
+    const hostelFeePerYear = dbHostelFee > 0 ? dbHostelFee : tier.hostelMonthly * 12;
+    const messFeePerYear = dbMessFee > 0 ? dbMessFee : tier.foodMessMonthly * 12;
     const otherChargesPerYear = (college as any).feeBreakdown?.otherCharges ?? 0;
 
     const livingCostNonHostelPerYear = dto.hostelRequired
@@ -32,10 +49,16 @@ export class FeeBreakdownService {
       hostelFeePerYear,
       messFeePerYear,
       otherChargesPerYear,
-      durationYears: course.durationYears,
+      durationYears: inferDurationYears({
+        durationYears: (course as any).durationYears,
+        degreeType: (course as any).degreeType,
+        courseName: (course as any).name,
+      }),
       isHosteller: dto.hostelRequired,
       livingCostNonHostelPerYear,
       includeLaptop: dto.includeLaptop,
+      hostelFeeEstimated,
+      messFeeEstimated,
     });
   }
 }

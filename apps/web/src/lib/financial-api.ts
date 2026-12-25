@@ -134,6 +134,8 @@ export interface DbHostelInfo {
   amenities: string[];
   hostelFeePerYear: number;
   messFeePerYear: number;
+  hostelFeeEstimated?: boolean;
+  messFeeEstimated?: boolean;
 }
 
 export interface LivingCostBreakdown {

@@ -119,7 +119,7 @@ app = FastAPI(title="CareerCompass AI Microservice", version="2.0.0", lifespan=l
 # The knowledge-base admin endpoints need Postgres; the chat pipeline
 # degrades without it. When the database is unreachable or misconfigured,
 # answer with a clear 503 instead of an opaque 500 traceback so Nest (and the
-# admin Knowledge page) can show what is actually wrong.
+# admin Knowledge page) can show what is dfsdfjhactually wrong.
 @app.exception_handler(OSError)
 @app.exception_handler(asyncpg.PostgresConnectionError)
 @app.exception_handler(asyncpg.InvalidAuthorizationSpecificationError)

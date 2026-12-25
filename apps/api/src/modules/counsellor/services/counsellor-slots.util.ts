@@ -262,6 +262,13 @@ export function detectIntent(text: string, slots: ExtractedSlots): CounsellorInt
   if (has(t, /\b(afford|cost|fees?|expense|budget|loan|emi|hostel fee|tuition|how much)\b/) && !has(t, /\b(which colleges?|suggest colleges?|colleges? (can|could|will) i)\b/)) return 'cost_estimate';
   if (has(t, /\b(alternative|instead of|if i (can ?not|cannot|don't|do not) get|backup|other branches|other courses|apart from)\b/)) return 'alternative_branches';
   if (has(t, /\b(career options?|career paths?|careers? (in|for|after)|what (job|career)s?|job opportunities|scope of|future of|career guidance|which career)\b/)) return 'career_options';
+  // A factual historical cutoff lookup ("What was the KCET closing rank for CSE at RVCE?")
+  // needs verified cutoff records, not the student's personal rank.
+  const isCutoffLookup =
+    has(t, /\b(cutoff|cut-off|closing rank)\b/) &&
+    slots.rank === undefined &&
+    !has(t, /\b(my|can i|could i|will i|safe(r|st)?|chances?|predict|shortlist|suggest|recommend|get into|admission)\b/);
+  if (isCutoffLookup) return 'general';
   if (has(t, /\b(colleges?|chances?|admission|safe(r|st)?|get into|seat|cutoff|closing rank|predict|shortlist|options?)\b/) || (slots.rank !== undefined && has(t, /\b(rank|suggest|recommend|which|what|where)\b/))) return 'college_prediction';
   return 'general';
 }

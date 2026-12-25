@@ -51,12 +51,16 @@ function ScholarshipsPageInner() {
   const [scholarships, setScholarships] = useState<Scholarship[]>([]);
   const [totalResults, setTotalResults] = useState(0);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'open' | 'upcoming' | 'expired'>('all');
+  const [providerFilter, setProviderFilter] = useState<'' | 'government' | 'private' | 'institution'>('');
+  const [retryTick, setRetryTick] = useState(0);
 
   const [recommendations, setRecommendations] = useState<ScholarshipRecommendation[]>([]);
   const [bookmarkedIds, setBookmarkedIds] = useState<Set<string>>(new Set());
   const [bookmarkedOnly, setBookmarkedOnly] = useState(false);
 
-  useEffect(() => { setPage(1); }, [exam, debouncedQ, bookmarkedOnly]);
+  useEffect(() => { setPage(1); }, [exam, debouncedQ, bookmarkedOnly, statusFilter, providerFilter]);
 
   useEffect(() => {
     if (!highlightId || scholarships.length === 0) return;
@@ -86,6 +90,7 @@ function ScholarshipsPageInner() {
   useEffect(() => {
     let cancelled = false;
     setIsLoading(true);
+    setLoadError(null);
 
     if (bookmarkedOnly) {
       if (!accessToken) { setScholarships([]); setTotalResults(0); setIsLoading(false); return; }
@@ -95,7 +100,13 @@ function ScholarshipsPageInner() {
           setScholarships(res.scholarships);
           setTotalResults(res.scholarships.length);
         })
-        .catch(() => { if (!cancelled) { setScholarships([]); setTotalResults(0); } })
+        .catch(() => {
+          if (!cancelled) {
+            setScholarships([]);
+            setTotalResults(0);
+            setLoadError('Could not load your bookmarked scholarships. Please try again.');
+          }
+        })
         .finally(() => { if (!cancelled) setIsLoading(false); });
       return () => { cancelled = true; };
     }
@@ -103,7 +114,8 @@ function ScholarshipsPageInner() {
     scholarshipsApi.search({
       q: debouncedQ || undefined,
       exam,
-      status: 'open',
+      provider: providerFilter || undefined,
+      status: statusFilter,
       sortBy: 'deadline',
       page, limit: PAGE_SIZE,
     })
@@ -112,11 +124,17 @@ function ScholarshipsPageInner() {
         setScholarships(res.scholarships);
         setTotalResults(res.totalResults);
       })
-      .catch(() => { if (!cancelled) { setScholarships([]); setTotalResults(0); } })
+      .catch(() => {
+        if (!cancelled) {
+          setScholarships([]);
+          setTotalResults(0);
+          setLoadError('Could not fetch scholarships from the API. Make sure the backend server is running.');
+        }
+      })
       .finally(() => { if (!cancelled) setIsLoading(false); });
 
     return () => { cancelled = true; };
-  }, [exam, debouncedQ, page, bookmarkedOnly, accessToken]);
+  }, [exam, debouncedQ, page, bookmarkedOnly, accessToken, statusFilter, providerFilter, retryTick]);
 
   const toggleBookmark = async (scholarship: Scholarship) => {
     if (!accessToken) return;
@@ -234,21 +252,62 @@ function ScholarshipsPageInner() {
         )}
 
         <div className="colleges-grid-column">
-          <div className="card-editorial colleges-toolbar">
+          <div className="card-editorial colleges-toolbar" style={{ flexWrap: 'wrap', gap: '12px' }}>
             <span className="colleges-toolbar-count">
               {isLoading ? 'Loading…' : `${totalResults} scholarship${totalResults === 1 ? '' : 's'} found`}
             </span>
+            {!bookmarkedOnly && (
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                <select
+                  aria-label="Filter by application status"
+                  className="input-editorial"
+                  style={{ width: 'auto', padding: '6px 10px', fontSize: '13px' }}
+                  value={statusFilter}
+                  onChange={e => setStatusFilter(e.target.value as 'all' | 'open' | 'upcoming' | 'expired')}
+                >
+                  <option value="all">All Statuses</option>
+                  <option value="open">Open Only</option>
+                  <option value="upcoming">Upcoming</option>
+                  <option value="expired">Closed</option>
+                </select>
+                <select
+                  aria-label="Filter by provider type"
+                  className="input-editorial"
+                  style={{ width: 'auto', padding: '6px 10px', fontSize: '13px' }}
+                  value={providerFilter}
+                  onChange={e => setProviderFilter(e.target.value as '' | 'government' | 'private' | 'institution')}
+                >
+                  <option value="">All Providers</option>
+                  <option value="government">Government</option>
+                  <option value="private">Private</option>
+                  <option value="institution">Institution</option>
+                </select>
+              </div>
+            )}
           </div>
 
           {isLoading ? (
             <div className="colleges-grid-cards">
               {Array.from({ length: 6 }).map((_, i) => <div key={i} className="card-editorial colleges-card-skeleton" />)}
             </div>
+          ) : loadError ? (
+            <div className="card-editorial colleges-empty-state" role="alert">
+              <div className="colleges-empty-icon">⚠️</div>
+              <h3 className="font-serif colleges-empty-title">Failed to load scholarships</h3>
+              <p className="text-body colleges-empty-desc">{loadError}</p>
+              <button type="button" className="btn-editorial-primary" onClick={() => setRetryTick(t => t + 1)}>
+                Retry
+              </button>
+            </div>
           ) : scholarships.length === 0 ? (
             <div className="card-editorial colleges-empty-state">
               <div className="colleges-empty-icon">🎓</div>
               <h3 className="font-serif colleges-empty-title">No scholarships found</h3>
-              <p className="text-body colleges-empty-desc">Try adjusting your search terms.</p>
+              <p className="text-body colleges-empty-desc">
+                {statusFilter === 'open'
+                  ? 'No currently open scholarships match this filter. Switch status to "All Statuses" to view closed and upcoming schemes.'
+                  : 'Try adjusting your search terms or filters.'}
+              </p>
             </div>
           ) : (
             <div className="colleges-grid-cards">

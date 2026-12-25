@@ -114,3 +114,66 @@ export const ROI_DEFAULTS = {
   // against, so stacked scholarships can never drive net cost negative.
   scholarshipCapPctOfFee: 100,
 };
+
+/** Infer typical program duration when a course record omits `durationYears`. */
+export function inferDurationYears(params: {
+  durationYears?: number | null;
+  degreeType?: string | null;
+  courseName?: string | null;
+}): number {
+  if (params.durationYears && params.durationYears > 0) return Math.round(params.durationYears);
+  const text = `${params.degreeType ?? ''} ${params.courseName ?? ''}`.toLowerCase();
+  if (/\b(mbbs|bds|b\.?arch|architecture|bams|bhms|bvsc|veterinary)\b/.test(text)) return 5;
+  if (/\b(b\.?sc|bca|bba|b\.?com|ba)\b/.test(text) && !/nursing|agri|horti|forestry/.test(text)) return 3;
+  return 4;
+}
+
+/**
+ * Fallback annual academic fee benchmark (INR/year) for Karnataka colleges
+ * whose DB record omits both `course.feePerYear` and `feeBreakdown.tuitionFee`.
+ * Clearly marked `source: 'estimated'` in breakdowns so real DB fees always win.
+ */
+export function estimateAcademicFeePerYear(params: {
+  collegeType?: string | null;
+  degreeType?: string | null;
+  courseName?: string | null;
+}): number {
+  const cType = (params.collegeType ?? '').toLowerCase();
+  const isGovt = /\bgov/.test(cType);
+  const isDeemed = /\bdeemed|private university\b/.test(cType);
+  const course = `${params.degreeType ?? ''} ${params.courseName ?? ''}`.toLowerCase();
+
+  if (/\bmbbs\b/.test(course)) {
+    return isGovt ? 65000 : isDeemed ? 1800000 : 1100000;
+  }
+  if (/\bbds|dental\b/.test(course)) {
+    return isGovt ? 45000 : isDeemed ? 600000 : 350000;
+  }
+  if (/\bbams|bhms|bums|ayush\b/.test(course)) {
+    return isGovt ? 35000 : 250000;
+  }
+  if (/\bnursing\b/.test(course)) {
+    return isGovt ? 25000 : 95000;
+  }
+  if (/\bb\.?pharm|pharmacy\b/.test(course)) {
+    return isGovt ? 30000 : 110000;
+  }
+  if (/\bb\.?arch|architecture\b/.test(course)) {
+    return isGovt ? 45000 : isDeemed ? 240000 : 140000;
+  }
+  if (/\bagri|horti|forestry|veterinary|bvsc|dairy|fisheries\b/.test(course)) {
+    return isGovt ? 35000 : 120000;
+  }
+  // Default: Engineering (B.E./B.Tech) Karnataka benchmarks
+  return isGovt ? 40000 : isDeemed ? 220000 : 110000;
+}
+
+/**
+ * Normalizes a placement package value to annual INR.
+ * Some imported college records store LPA (e.g. 2.6, 15.24) while others
+ * store annual rupees directly (e.g. 1524000, 6700000).
+ */
+export function normalizePackageToRupees(raw: number): number {
+  if (!Number.isFinite(raw) || raw <= 0) return 0;
+  return raw > 1000 ? Math.round(raw) : Math.round(raw * 100000);
+}

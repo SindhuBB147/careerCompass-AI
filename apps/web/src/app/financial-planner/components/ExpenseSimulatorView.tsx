@@ -74,8 +74,14 @@ export function ExpenseSimulatorView({ selection }: { selection: PlannerSelectio
 
   const active = hostelOn ? withHostel : withoutHostel;
   const totalCost = active.feeBreakdown.totalProgramCost;
-  const costWithScholarship = totalCost - active.scholarshipSavings.totalEstimatedSavings;
+  const costWithScholarship = Math.max(0, totalCost - active.scholarshipSavings.totalEstimatedSavings);
   const displayedCost = scholarshipApplied ? costWithScholarship : totalCost;
+  // Standard education loan EMI estimate (9.5% p.a., 10 yrs) matching backend LOAN_DEFAULTS
+  const monthlyRate = 9.5 / 12 / 100;
+  const months = 10 * 12;
+  const scenarioEmi = displayedCost > 0
+    ? Math.round((displayedCost * monthlyRate * Math.pow(1 + monthlyRate, months)) / (Math.pow(1 + monthlyRate, months) - 1))
+    : 0;
 
   const hostelDelta = withHostel.feeBreakdown.totalProgramCost - withoutHostel.feeBreakdown.totalProgramCost;
 
@@ -116,7 +122,7 @@ export function ExpenseSimulatorView({ selection }: { selection: PlannerSelectio
           <div className="colleges-stat-box">
             <span className="colleges-stat-box-label">{selfFunded ? 'Pay Upfront' : 'Estimated EMI'}</span>
             <div className="font-serif colleges-stat-box-value">
-              {selfFunded ? formatRupee(displayedCost) : (active.estimatedEmi > 0 ? `${formatRupee(active.estimatedEmi)}/mo` : '₹0/mo')}
+              {selfFunded ? formatRupee(displayedCost) : (scenarioEmi > 0 ? `${formatRupee(scenarioEmi)}/mo` : '₹0/mo')}
             </div>
           </div>
         </div>

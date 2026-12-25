@@ -13,7 +13,7 @@ import { computeTrendingClosingRank } from '../utils/prediction-math.util';
 import { ScholarshipService } from '../../scholarships/services/scholarship.service';
 import { estimateAnnualLivingCost } from '../../financial-planning/utils/living-cost.util';
 import { sumScholarshipSavings } from '../../financial-planning/utils/scholarship-award.util';
-import { ROI_DEFAULTS } from '../../financial-planning/utils/financial-config';
+import { ROI_DEFAULTS, estimateAcademicFeePerYear, inferDurationYears, normalizePackageToRupees } from '../../financial-planning/utils/financial-config';
 
 // ── Interfaces ─────────────────────────────────────────────────────────────────
 export interface PredictionResult {
@@ -199,10 +199,16 @@ export class PredictionService {
    */
   async getRoi(userId: string, collegeId: string, courseId: string): Promise<RoiResult> {
     const cached = await this.model.findOne({ userId, collegeId, courseId, examCode: 'ROI' }).exec();
-    // Entries cached before `packageBasis` existed were computed with the
-    // median-only salary bug (a silent 5 LPA default) — recompute those.
+    // Entries cached before `packageBasis` existed (or before the INR/LPA
+    // normalization fix that prevented ₹15,24,000 from being multiplied by
+    // 100,000 again) are stale and must be recomputed.
     const cachedRoi = cached?.roiEstimate as unknown as RoiResult | undefined;
-    if (cachedRoi?.packageBasis && cached?.expiresAt && cached.expiresAt > new Date()) {
+    if (
+      cachedRoi?.packageBasis &&
+      cachedRoi.projectedPackageAnnual < 100_000_000 &&
+      cached?.expiresAt &&
+      cached.expiresAt > new Date()
+    ) {
       return cachedRoi;
     }
 
@@ -212,8 +218,22 @@ export class PredictionService {
     const course = college.courses.find((c: any) => c.courseId === courseId.toUpperCase());
     if (!course) throw new DomainException('NOT_FOUND', 'Course not found.', HttpStatus.NOT_FOUND);
 
-    const durationYears = course.durationYears ?? 4;
-    const feePerYear = course.feePerYear ?? (college as any).feeBreakdown?.totalAnnualFee ?? 0;
+    const durationYears = inferDurationYears({
+      durationYears: (course as any).durationYears,
+      degreeType: (course as any).degreeType,
+      courseName: (course as any).name,
+    });
+    const dbFee = (course as any).feePerYear
+      || (college as any).feeBreakdown?.tuitionFee
+      || (college as any).feeBreakdown?.totalAnnualFee
+      || 0;
+    const feePerYear = dbFee > 0
+      ? dbFee
+      : estimateAcademicFeePerYear({
+          collegeType: (college as any).collegeType,
+          degreeType: (course as any).degreeType,
+          courseName: (course as any).name,
+        });
     const tuitionAndFees = feePerYear * durationYears;
 
     // ROI assumes away-from-home (hosteller) living cost; a future param
@@ -229,15 +249,16 @@ export class PredictionService {
 
     const netCost = Math.max(0, totalInvestment - scholarshipSavings);
 
-    const latestPlacement = [...college.placementSummary].sort((a: any, b: any) => b.year - a.year)[0];
-    // placementSummary packages are stored in LPA — convert to rupees. Most
-    // records carry averagePackage rather than medianPackage; reading only
-    // the median made nearly every ROI silently fall back to 5 LPA
-    // (e.g. RVCE: 5 LPA instead of its recorded 15.24 LPA average).
+    const latestPlacement = [...(college.placementSummary ?? [])].sort((a: any, b: any) => b.year - a.year)[0];
+    // Some records store packages in LPA (e.g. 2.6, 15.24) while others store
+    // annual INR directly (e.g. 1524000) — normalize both to rupees.
     const packageBasis: RoiResult['packageBasis'] = latestPlacement?.medianPackage != null ? 'median'
       : latestPlacement?.averagePackage != null ? 'average' : 'default';
-    const projectedPackageAnnual = (latestPlacement?.medianPackage ?? latestPlacement?.averagePackage ?? 5) * 100000;
-    const highestPackageAnnual = (latestPlacement?.highestPackage ?? projectedPackageAnnual / 100000) * 100000;
+    const rawProjected = latestPlacement?.medianPackage ?? latestPlacement?.averagePackage ?? 5;
+    const projectedPackageAnnual = normalizePackageToRupees(rawProjected) || 500000;
+    const highestPackageAnnual = latestPlacement?.highestPackage != null
+      ? Math.max(projectedPackageAnnual, normalizePackageToRupees(latestPlacement.highestPackage))
+      : projectedPackageAnnual;
     const placementPercentage = latestPlacement?.placementPercentage ?? null;
 
     const paybackYears = projectedPackageAnnual > 0

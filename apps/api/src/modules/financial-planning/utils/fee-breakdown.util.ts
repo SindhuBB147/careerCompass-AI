@@ -60,8 +60,12 @@ export function decomposeFeeIntoLineItems(input: {
   /** Estimated non-hostel living cost per year, from living-cost.util.ts — only used when NOT a hosteller. */
   livingCostNonHostelPerYear: number;
   includeLaptop?: boolean;
+  /** True when hostelFeePerYear came from a city-tier fallback instead of the DB. */
+  hostelFeeEstimated?: boolean;
+  /** True when messFeePerYear came from a city-tier fallback instead of the DB. */
+  messFeeEstimated?: boolean;
 }): ProgramFeeBreakdown {
-  const durationYears = Math.max(1, Math.round(input.durationYears));
+  const durationYears = Math.max(1, Math.round(input.durationYears || 4));
   const yearly: YearlyFeeBreakdown[] = [];
 
   for (let year = 1; year <= durationYears; year++) {
@@ -76,8 +80,8 @@ export function decomposeFeeIntoLineItems(input: {
     ];
 
     if (input.isHosteller) {
-      lineItems.push({ label: 'Hostel Fee', amount: round(input.hostelFeePerYear), source: 'db', recurring: true });
-      lineItems.push({ label: 'Mess Charges', amount: round(input.messFeePerYear), source: 'db', recurring: true });
+      lineItems.push({ label: 'Hostel Fee', amount: round(input.hostelFeePerYear), source: input.hostelFeeEstimated ? 'estimated' : 'db', recurring: true });
+      lineItems.push({ label: 'Mess Charges', amount: round(input.messFeePerYear), source: input.messFeeEstimated ? 'estimated' : 'db', recurring: true });
       lineItems.push({ label: 'Internet', amount: RECURRING_ESTIMATE_DEFAULTS.internetMobileAnnual, source: 'estimated', recurring: true });
     } else {
       lineItems.push({ label: 'Living Expenses (Day Scholar)', amount: round(input.livingCostNonHostelPerYear), source: 'estimated', recurring: true });
