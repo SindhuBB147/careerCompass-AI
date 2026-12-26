@@ -140,12 +140,13 @@ export default function CounsellorPage() {
   const latestAssistantIndex = messages.length && messages[messages.length - 1].role === 'assistant' ? messages.length - 1 : -1;
   const lastProvider = [...messages].reverse().find(m => m.role === 'assistant' && m.provider && !m.streaming)?.provider;
   const status = chat.status;
-  // The latest answer is the best evidence of what's answering right now;
-  // the status check covers a fresh conversation.
-  const mode = lastProvider === 'careercompass-data' ? 'data-only'
-    : lastProvider === 'fallback' ? 'guidance'
-      : lastProvider ? 'llm'
-        : status?.mode;
+  // Prefer the live status check so an older "data-only" message doesn't
+  // keep displaying "AI service offline" once the AI service is back up.
+  const mode = status?.mode
+    ?? (lastProvider === 'careercompass-data' ? 'data-only'
+      : lastProvider === 'fallback' ? 'guidance'
+        : lastProvider ? 'llm'
+          : undefined);
 
   // Re-check the service after each answer or failure, so the chip recovers when it comes back.
   const answerCount = messages.filter(m => m.role === 'assistant' && !m.streaming).length;

@@ -46,7 +46,7 @@ function renderInline(text: string): React.ReactNode[] {
 }
 
 interface Block {
-  type: 'code' | 'ul' | 'ol' | 'p' | 'heading' | 'table';
+  type: 'code' | 'ul' | 'ol' | 'p' | 'heading' | 'table' | 'blockquote';
   content: string | string[];
   lang?: string;
   level?: number;
@@ -130,6 +130,16 @@ function parseBlocks(markdown: string, extended = false): Block[] {
       continue;
     }
 
+    if (/^\s*>\s?/.test(line)) {
+      const quoteLines: string[] = [];
+      while (i < lines.length && /^\s*>\s?/.test(lines[i])) {
+        quoteLines.push(lines[i].replace(/^\s*>\s?/, ''));
+        i++;
+      }
+      blocks.push({ type: 'blockquote', content: quoteLines.join('\n') });
+      continue;
+    }
+
     if (line.trim() === '') {
       i++;
       continue;
@@ -137,7 +147,7 @@ function parseBlocks(markdown: string, extended = false): Block[] {
 
     const paraLines: string[] = [];
     while (
-      i < lines.length && lines[i].trim() !== '' && !/^\s*[-*]\s+/.test(lines[i]) && !/^\s*\d+\.\s+/.test(lines[i]) && !lines[i].trim().startsWith('```')
+      i < lines.length && lines[i].trim() !== '' && !/^\s*[-*]\s+/.test(lines[i]) && !/^\s*\d+\.\s+/.test(lines[i]) && !/^\s*>\s?/.test(lines[i]) && !lines[i].trim().startsWith('```')
       && !(extended && (HEADING_RE.test(lines[i]) || isTableStart(lines, i)))
     ) {
       paraLines.push(lines[i]);
@@ -194,6 +204,19 @@ export function renderMarkdown(markdown: string, options: RenderMarkdownOptions 
             <ol key={nextKey()}>
               {(block.content as string[]).map(item => <li key={nextKey()}>{renderInline(item)}</li>)}
             </ol>
+          );
+        }
+        if (block.type === 'blockquote') {
+          const lines = (block.content as string).split('\n');
+          return (
+            <blockquote key={nextKey()} style={{ margin: '6px 0', padding: '6px 12px', borderLeft: '3px solid var(--border-color)', color: 'var(--text-secondary)' }}>
+              {lines.map((ln, idx) => (
+                <React.Fragment key={nextKey()}>
+                  {renderInline(ln)}
+                  {idx < lines.length - 1 && <br />}
+                </React.Fragment>
+              ))}
+            </blockquote>
           );
         }
         const text = block.content as string;
