@@ -43,14 +43,36 @@ export default function RoadmapPage() {
 
   useEffect(() => {
     if (!accessToken) return;
+    let cancelled = false;
     setLoading(true);
+    setError(null);
     roadmapApi.getRoadmap(accessToken)
-      .then(data => {
+      .then(async (data) => {
+        if (cancelled) return;
         setRoadmap(data);
-        if (!data) return roadmapApi.getCareers(accessToken).then(setCareers);
+        if (!data) {
+          const list = await roadmapApi.getCareers(accessToken);
+          if (!cancelled) setCareers(list);
+        }
       })
-      .catch(err => setError(err instanceof ApiError ? err.message : 'Could not load your roadmap.'))
-      .finally(() => setLoading(false));
+      .catch(async (err) => {
+        if (cancelled) return;
+        const is401 = err instanceof ApiError && err.status === 401;
+        setError(
+          is401
+            ? 'Your session has expired. Please sign in again to load or generate your personalized roadmap.'
+            : (err instanceof ApiError ? err.message : 'Could not load your roadmap.'),
+        );
+        // Still load the public career catalog so the page isn't blank.
+        try {
+          const list = await roadmapApi.getCareers(null);
+          if (!cancelled) setCareers(list);
+        } catch {
+          // keep empty list if catalog also fails
+        }
+      })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
   }, [accessToken]);
 
   const handleSelectCareer = useCallback(async (careerId: string) => {
@@ -103,8 +125,13 @@ export default function RoadmapPage() {
   if (!roadmap) {
     return (
       <div className="section-padding container-editorial">
+        {error && (
+          <div className="card-editorial" role="alert" style={{ marginBottom: '24px', borderColor: '#C0392B', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <p style={{ color: '#C0392B', margin: 0 }}>{error}</p>
+            <a href="/login/student" className="btn-editorial-primary">Sign In Again</a>
+          </div>
+        )}
         <CareerPathSelector careers={careers} onSelect={handleSelectCareer} busy={switching} />
-        {error && <p style={{ color: '#C0392B', marginTop: '16px' }}>{error}</p>}
       </div>
     );
   }

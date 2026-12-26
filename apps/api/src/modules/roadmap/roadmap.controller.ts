@@ -25,7 +25,7 @@ export class RoadmapController {
     private readonly exportService: RoadmapExportService,
   ) {}
 
-  @Get('careers')
+  @Get('careers') @Public()
   async listCareers(@Query() q: ListCareersQueryDto) {
     return { success: true, data: await this.catalogService.listSummaries(q.category) };
   }

@@ -147,6 +147,25 @@ export function UserAuthProvider({ children }: { children: React.ReactNode }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // Silently rotate the 15-minute access token before it expires so
+  // navigating between tabs (e.g., Roadmap, AI Counsellor, Financials)
+  // doesn't fail with "Unauthorized" mid-session.
+  useEffect(() => {
+    if (!accessToken || !user) return;
+    const interval = setInterval(async () => {
+      const storedRefresh = readStorage(REFRESH_KEY);
+      if (!storedRefresh) return;
+      const result = await apiPost<{ accessToken: string; refreshToken: string }>('/auth/student/refresh', { refreshToken: storedRefresh });
+      if (result.ok && result.data) {
+        persistSession(result.data, user, remember.current);
+      } else {
+        clearSession();
+      }
+    }, 12 * 60 * 1000);
+    return () => clearInterval(interval);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [accessToken, user]);
+
   const register: UserAuthContextType['register'] = async (input) => {
     setIsLoading(true);
     setLoginError(null);

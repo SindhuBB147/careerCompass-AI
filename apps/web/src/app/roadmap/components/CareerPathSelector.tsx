@@ -13,11 +13,17 @@ export function CareerPathSelector({ careers, onSelect, busy }: Props) {
   const [query, setQuery] = useState('');
   const [category, setCategory] = useState<CareerCategory | 'all'>('all');
 
-  const filtered = useMemo(() => careers.filter(c => {
-    if (category !== 'all' && c.category !== category) return false;
-    if (query && !c.name.toLowerCase().includes(query.toLowerCase())) return false;
-    return true;
-  }), [careers, category, query]);
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    // Handle common stem queries like "engineering" matching "engineer"
+    const stem = q.endsWith('ing') && q.length > 5 ? q.slice(0, -3) : q;
+    return careers.filter(c => {
+      if (category !== 'all' && c.category !== category) return false;
+      if (!q) return true;
+      const haystack = `${c.name} ${c.description ?? ''} ${CAREER_CATEGORY_LABELS[c.category] ?? ''}`.toLowerCase();
+      return haystack.includes(q) || haystack.includes(stem);
+    });
+  }, [careers, category, query]);
 
   const grouped = useMemo(() => {
     const map = new Map<string, CareerSummary[]>();
