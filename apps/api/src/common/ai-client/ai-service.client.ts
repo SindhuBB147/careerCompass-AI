@@ -492,8 +492,8 @@ export class AiServiceClient {
     }
   }
 
-  /** Liveness of the Python service and its env-configured provider. Short timeout: used by the status chip. */
-  async health(timeoutMs = 3000): Promise<AiServiceHealth> {
+  /** Liveness of the Python service and its env-configured provider (generous timeout for cloud cold starts). */
+  async health(timeoutMs = 15000): Promise<AiServiceHealth> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
