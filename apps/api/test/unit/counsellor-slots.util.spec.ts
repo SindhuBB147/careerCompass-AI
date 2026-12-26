@@ -105,6 +105,7 @@ describe('counsellor slot extraction', () => {
       ['How do I prepare for interviews?', 'general'],
       ['What was the KCET closing rank for CSE at RV College of Engineering for GM?', 'general'],
       ['What is the cutoff for BMSCE ISE?', 'general'],
+      ['I am a KCET student. Explain how I can choose an engineering college based on my rank, branch preference and placement opportunities.', 'general'],
     ])('"%s" → %s', (q, expected) => {
       expect(intent(q)).toBe(expected);
     });

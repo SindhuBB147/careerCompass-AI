@@ -262,6 +262,9 @@ export function detectIntent(text: string, slots: ExtractedSlots): CounsellorInt
   if (has(t, /\b(afford|cost|fees?|expense|budget|loan|emi|hostel fee|tuition|how much)\b/) && !has(t, /\b(which colleges?|suggest colleges?|colleges? (can|could|will) i)\b/)) return 'cost_estimate';
   if (has(t, /\b(alternative|instead of|if i (can ?not|cannot|don't|do not) get|backup|other branches|other courses|apart from)\b/)) return 'alternative_branches';
   if (has(t, /\b(career options?|career paths?|careers? (in|for|after)|what (job|career)s?|job opportunities|scope of|future of|career guidance|which career)\b/)) return 'career_options';
+  // "Explain how I can choose an engineering college..." is general counselling
+  // guidance, not a rank-vs-cutoff table lookup.
+  if (has(t, /\b(explain how|how (do|can|should) i (choose|pick|select|decide|shortlist)|tips (for|to) (choosing|selecting)|guide me on choosing)\b/)) return 'general';
   // A factual historical cutoff lookup ("What was the KCET closing rank for CSE at RVCE?")
   // needs verified cutoff records, not the student's personal rank.
   const isCutoffLookup =

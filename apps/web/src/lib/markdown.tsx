@@ -14,15 +14,15 @@ const nextKey = () => `md-${keySeed++}`;
 
 function renderInline(text: string): React.ReactNode[] {
   const nodes: React.ReactNode[] = [];
-  // Order matters: code spans first (so ** inside `code` isn't parsed as bold), then links, bold, italic.
-  const tokenRe = /(`[^`]+`)|(\[[^\]]+\]\([^)]+\))|(\*\*[^*]+\*\*)|(\*[^*]+\*)/g;
+  // Order matters: code spans first (so ** inside `code` isn't parsed as bold), then links, bold, italic (*...* or _..._).
+  const tokenRe = /(`[^`]+`)|(\[[^\]]+\]\([^)]+\))|(\*\*[^*]+\*\*)|(\*[^*]+\*)|((?<![\w])_[^_\n]+_(?![\w]))/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
   while ((match = tokenRe.exec(text)) !== null) {
     if (match.index > lastIndex) nodes.push(text.slice(lastIndex, match.index));
 
-    const [full, code, link, bold, italic] = match;
+    const [full, code, link, bold, italic, underItalic] = match;
     if (code) {
       nodes.push(<code key={nextKey()} className="chat-inline-code">{code.slice(1, -1)}</code>);
     } else if (link) {
@@ -36,8 +36,8 @@ function renderInline(text: string): React.ReactNode[] {
       }
     } else if (bold) {
       nodes.push(<strong key={nextKey()}>{bold.slice(2, -2)}</strong>);
-    } else if (italic) {
-      nodes.push(<em key={nextKey()}>{italic.slice(1, -1)}</em>);
+    } else if (italic || underItalic) {
+      nodes.push(<em key={nextKey()}>{(italic ?? underItalic).slice(1, -1)}</em>);
     }
     lastIndex = match.index + full.length;
   }

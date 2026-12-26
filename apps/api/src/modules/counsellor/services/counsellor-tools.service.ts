@@ -230,12 +230,10 @@ export class CounsellorToolsService {
     }
     const horizontal = exam === 'KCET' ? slots.horizontalReservation : undefined;
 
-    const years = [...new Set(coverage.map(c => c.year))];
-    const year = slots.cutoffYear && years.includes(slots.cutoffYear) ? slots.cutoffYear : years[0];
-    if (slots.cutoffYear && slots.cutoffYear !== year) notes.push(`There are no verified ${exam} ${slots.cutoffYear} cutoffs, so I used ${year}.`);
-    const rounds = coverage.filter(c => c.year === year).map(c => c.round);
-    const requestedRound = slots.cutoffRound && rounds.includes(slots.cutoffRound) ? slots.cutoffRound : undefined;
-    const roundOrder = requestedRound ? [requestedRound] : rounds; // newest round first
+    const years = [...new Set(coverage.map(c => c.year))].sort((a, b) => b - a);
+    const preferredYear = slots.cutoffYear && years.includes(slots.cutoffYear) ? slots.cutoffYear : years[0];
+    if (slots.cutoffYear && slots.cutoffYear !== preferredYear) notes.push(`There are no verified ${exam} ${slots.cutoffYear} cutoffs, so I used ${preferredYear}.`);
+    const yearOrder = [preferredYear, ...years.filter(y => y !== preferredYear)];
 
     const branchSlots: BranchSlot[] = slots.branches.length
       ? slots.branches
@@ -245,22 +243,39 @@ export class CounsellorToolsService {
     const kcetLabels = branchSlots.map(b => b.kcetLabel);
 
     let prediction: Awaited<ReturnType<PredictionEngineService['predictColleges']>> | null = null;
-    let round = roundOrder[0];
-    for (const r of roundOrder) {
-      const dto = Object.assign(new PredictCollegesDto(), {
-        examCode: exam, rank, category, cutoffYear: year, cutoffRound: r,
-        discipline: exam === 'KCET' ? 'Engineering' : undefined,
-        courseSelections: labels,
-        horizontalReservations: horizontal ? [horizontal] : undefined,
-        sortBy: 'rank_fit', page: 1, limit: 300,
-      } as Partial<PredictCollegesDto>);
-      try {
-        prediction = await this.predictionEngine.predictColleges(dto);
-        round = r;
-        if (prediction.results.length) break;
-      } catch (err) {
-        if ((err as { code?: string }).code !== 'INSUFFICIENT_DATA' && !/No verified/i.test((err as Error).message)) throw err;
+    let year = preferredYear;
+    let round = coverage.filter(c => c.year === preferredYear).map(c => c.round).sort((a, b) => b - a)[0];
+    const requestedRound = slots.cutoffRound;
+
+    for (const y of yearOrder) {
+      const roundsForYear = coverage.filter(c => c.year === y).map(c => c.round).sort((a, b) => b - a);
+      const roundOrder = requestedRound && roundsForYear.includes(requestedRound) ? [requestedRound] : roundsForYear;
+      let found = false;
+      for (const r of roundOrder) {
+        const dto = Object.assign(new PredictCollegesDto(), {
+          examCode: exam, rank, category, cutoffYear: y, cutoffRound: r,
+          discipline: exam === 'KCET' ? 'Engineering' : undefined,
+          courseSelections: labels,
+          horizontalReservations: horizontal ? [horizontal] : undefined,
+          sortBy: 'rank_fit', page: 1, limit: 300,
+        } as Partial<PredictCollegesDto>);
+        try {
+          const candidate = await this.predictionEngine.predictColleges(dto);
+          if (candidate.results.length) {
+            prediction = candidate;
+            year = y;
+            round = r;
+            found = true;
+            break;
+          }
+        } catch (err) {
+          if ((err as { code?: string }).code !== 'INSUFFICIENT_DATA' && !/No verified/i.test((err as Error).message)) throw err;
+        }
       }
+      if (found) break;
+    }
+    if (year !== preferredYear) {
+      notes.push(`No verified ${exam} ${preferredYear} engineering cutoffs matched ${branchSlots.map(b => b.short).join(', ')}, so I used ${year} Round ${round}.`);
     }
 
     const scope = `${exam} ${year} Round ${round}, ${category}${horizontal ? ` (${horizontal})` : ''}`;
